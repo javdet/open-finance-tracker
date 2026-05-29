@@ -255,6 +255,40 @@ describe('bangkokBankParser.parse – "Transfer to/from your account" format', (
 		const msg = 'Transfer to your account X0481 of Bt 1,059.46 via AUTO system; the available balance is Bt 93,663.96@10:01.'
 		expect(bangkokBankParser.canParse('UNKNOWN', msg)).toBe(true)
 	})
+
+	it('parses "Transfer/payment from" as a payment', () => {
+		const msg = 'Transfer/payment from your account X0481 of Bt 30.00 via AUTO system; the available balance is Bt 63,862.04@20:03.'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'payment',
+			accountLast4: '0481',
+			currencyCode: 'THB',
+			amount: 30,
+			merchant: 'AUTO system',
+			balance: 63862.04,
+		})
+	})
+
+	it('parses "Withdrawal/transfer/payment from" as a payment', () => {
+		const msg = 'Withdrawal/transfer/payment from your account X0481 of Bt 220.00 via MOBILE; the available balance is Bt 63,892.04.'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'payment',
+			accountLast4: '0481',
+			currencyCode: 'THB',
+			amount: 220,
+			merchant: 'MOBILE',
+			balance: 63892.04,
+		})
+	})
+
+	it('parses BANGKOKBANK sender messages that use compound transfer prefixes', () => {
+		const msg = 'Withdrawal/transfer/payment from your account X0481 of Bt 220.00 via MOBILE; the available balance is Bt 63,892.04.'
+		expect(bangkokBankParser.canParse('BANGKOKBANK', msg)).toBe(true)
+		expect(bangkokBankParser.parse(msg)).not.toBeNull()
+	})
 })
 
 describe('bangkokBankParser.parse – date parsing', () => {

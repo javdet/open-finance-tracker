@@ -19,6 +19,8 @@
  *    the available balance is Bt 93,663.96@10:01."
  *   "Transfer from your account X0481 of Bt 500.00 via mobile banking;
  *    the available balance is Bt 9,500.00@14:32."
+ *   "Transfer/payment from your account X0481 of Bt 30.00 via AUTO system; …"
+ *   "Withdrawal/transfer/payment from your account X0481 of Bt 220.00 via MOBILE; …"
  * Note the trailing "@HH:MM" time is appended directly to the balance with
  * no separating space — the parser tolerates and discards it.
  *
@@ -97,8 +99,12 @@ const ACCT_RE = new RegExp(
  * The trailing "@HH:MM" time (no leading space) and final period are
  * tolerated and discarded.
  */
+const TRANSFER_PREFIX =
+	'(?:Withdrawal/transfer/payment|Transfer/payment|Deposit/transfer|Transfer)'
+
 const TRANSFER_RE = new RegExp(
-	'Transfer\\s+(to|from)\\s+your\\s+account\\s+'
+	TRANSFER_PREFIX + '\\s+'
+	+ '(to|from)\\s+your\\s+account\\s+'
 	+ '[X*]?(\\d{4})\\s+'
 	+ 'of\\s+'
 	+ `${CURRENCY}\\s*${AMOUNT}`
@@ -219,8 +225,10 @@ export const bangkokBankParser: SmsParser = {
 		}
 		// "Transfer to/from your account ... Bt ..." mobile-banking format,
 		// which carries no bank prefix in the body.
-		return /Transfer\s+(?:to|from)\s+your\s+account\b/i.test(message)
-			&& /\bBt\b/i.test(message)
+		return new RegExp(
+			TRANSFER_PREFIX + '\\s+(?:to|from)\\s+your\\s+account\\b',
+			'i',
+		).test(message) && /\bBt\b/i.test(message)
 	},
 
 	parse(message: string): ParsedSms | null {
