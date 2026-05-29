@@ -233,6 +233,12 @@ const JSON_BODY_EXAMPLE = `{
   "receivedAt": "<Current Date (ISO 8601)>"
 }`
 
+const TBANK_JSON_BODY_EXAMPLE = `{
+  "message": "<Shortcut Input>",
+  "sender": "T-Bank",
+  "receivedAt": "<Current Date (ISO 8601)>"
+}`
+
 export function ShortcutSetupGuide() {
 	const [activeStep, setActiveStep] = useState<number | null>(null)
 	const [completedSteps, setCompletedSteps] = useState<Set<number>>(
@@ -271,8 +277,8 @@ export function ShortcutSetupGuide() {
 						iPhone Shortcut Setup
 					</h3>
 					<p className="text-sm text-muted mt-0.5">
-						Auto-import transactions from Bangkok Bank SMS
-						notifications using iOS Shortcuts.
+						Auto-import transactions from bank SMS using iOS
+						Shortcuts (Bangkok Bank, T‑Bank, and others).
 					</p>
 				</div>
 			</div>
@@ -280,11 +286,69 @@ export function ShortcutSetupGuide() {
 			<div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 mb-4">
 				<p className="font-medium mb-1">How it works</p>
 				<p className="text-blue-700">
-					When your iPhone receives an SMS from Bangkok Bank, an iOS
-					Shortcut automation forwards the message to your Finance
-					Tracker server. The server parses the SMS and automatically
-					creates a transaction.
+					When your iPhone receives a bank SMS, an iOS Shortcut
+					automation forwards the message to your Finance Tracker
+					server. The server parses supported formats and creates a
+					transaction.
 				</p>
+			</div>
+
+			<div
+				className="rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 px-4 py-3 text-sm text-violet-900 dark:text-violet-200 mb-4"
+				aria-labelledby="tbank-shortcut-heading"
+			>
+				<p id="tbank-shortcut-heading" className="font-medium mb-2">
+					T‑Bank (Russia)
+				</p>
+				<p className="text-violet-800 dark:text-violet-300 mb-3">
+					Use a{' '}
+					<strong>
+						separate Message automation
+					</strong>{' '}
+					from Bangkok Bank (same webhook URL, headers, and JSON
+					shape — only{' '}
+					<InlineKbd>
+						sender
+					</InlineKbd>{' '}
+					changes).
+				</p>
+				<ul className="space-y-2 list-disc list-inside text-violet-800 dark:text-violet-300 mb-3">
+					<li>
+						<strong>Automation sender:</strong> the exact label from
+						the Messages thread (commonly{' '}
+						<InlineKbd>T-Bank</InlineKbd>
+						).
+					</li>
+					<li>
+						Leave &ldquo;Message Contains&rdquo;{' '}
+						<strong>empty</strong> if you want all texts from that
+						sender forwarded.
+					</li>
+					<li>
+						<strong>SMS Account Mappings:</strong> add one mapping
+						per card using the last four digits from your SMS (e.g.{' '}
+						<InlineKbd>5765</InlineKbd> and{' '}
+						<InlineKbd>5893</InlineKbd> for cards shown as{' '}
+						<InlineKbd>*5765</InlineKbd> and{' '}
+						<InlineKbd>*5893</InlineKbd>
+						). Point each to the correct RUB account in{' '}
+						<strong>SMS Account Mappings</strong> on this Settings
+						page.
+					</li>
+				</ul>
+				<p className="text-violet-800 dark:text-violet-300 font-medium mb-1">
+					Request body for this bank
+				</p>
+				<CodeBlock>{TBANK_JSON_BODY_EXAMPLE}</CodeBlock>
+				<div className="mt-3 flex gap-3 rounded-lg bg-violet-100/80 dark:bg-violet-900/30 border border-violet-200 dark:border-violet-800 px-3 py-2 text-xs text-violet-900 dark:text-violet-200">
+					<span className="shrink-0 font-bold">Note</span>
+					<p>
+						OTP and bank confirmation codes (e.g. &ldquo;Никому не
+						говорите код&rdquo;) are{' '}
+						<strong>not</strong> imported — the server only records
+						completed purchase, payment, and top-up lines.
+					</p>
+				</div>
 			</div>
 
 			<div className="space-y-2">
@@ -315,8 +379,11 @@ export function ShortcutSetupGuide() {
 							Settings &gt; API Keys in this app
 						</li>
 						<li>
-							SMS notifications enabled for your{' '}
-							<strong>Bangkok Bank</strong> account
+							SMS notifications enabled for the bank you want to
+							import (e.g.{' '}
+							<strong>Bangkok Bank</strong> or{' '}
+							<strong>T‑Bank</strong>
+							)
 						</li>
 					</ul>
 					<Tip>
@@ -388,7 +455,9 @@ export function ShortcutSetupGuide() {
 							In the <strong>Sender</strong> field, type{' '}
 							<InlineKbd>BANGKOKBANK</InlineKbd> (or the
 							exact sender name that appears in your SMS
-							messages)
+							messages). For T‑Bank, use{' '}
+							<InlineKbd>T-Bank</InlineKbd> and the JSON body in
+							the <strong>T‑Bank (Russia)</strong> section above.
 						</li>
 						<li>
 							Under &ldquo;Message Contains&rdquo; leave it{' '}
@@ -689,13 +758,22 @@ export function ShortcutSetupGuide() {
 							button) to test manually
 						</li>
 						<li>
-							When prompted for input, paste a sample Bangkok
-							Bank SMS like:
+							When prompted for input, paste a sample SMS for the
+							bank you set up. Bangkok Bank example:
 						</li>
 					</ol>
 					<CodeBlock>
 						{
 							'BBL: card *1234 spent 500.00 THB at 7-ELEVEN on 22/02/26 15:30 Bal 12,345.67'
+						}
+					</CodeBlock>
+					<p className="text-sm text-secondary mt-3 mb-2">
+						T‑Bank example (use with the T‑Bank automation and JSON
+						body from the T‑Bank section):
+					</p>
+					<CodeBlock>
+						{
+							'Покупка, счет карты *5765. 2990 ₽. YANDEX*481. Доступно 73728,43 ₽'
 						}
 					</CodeBlock>
 					<ol
@@ -722,9 +800,9 @@ export function ShortcutSetupGuide() {
 					</Warning>
 
 					<p className="text-sm text-secondary mt-3">
-						Once the manual test works, wait for a real SMS from
-						Bangkok Bank. The automation will trigger automatically
-						and import the transaction.
+						Once the manual test works, wait for a real SMS from that
+						bank. The matching automation will run and import the
+						transaction.
 					</p>
 					<div className="pt-1">
 						<button
@@ -744,7 +822,7 @@ export function ShortcutSetupGuide() {
 				<div className="mt-4 rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-300 animate-fade-in">
 					<p className="font-medium">Setup complete!</p>
 					<p className="text-emerald-700 dark:text-emerald-300 mt-0.5">
-						Your iPhone will now automatically forward Bangkok Bank
+						Your iPhone will now automatically forward matching bank
 						SMS messages to Finance Tracker. Transactions will
 						appear on the Transactions page shortly after each SMS
 						is received.
