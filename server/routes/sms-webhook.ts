@@ -95,7 +95,11 @@ router.post('/', apiKeyAuth, async (req: Request, res: Response) => {
 			return
 		}
 
-		const mapping = await smsAccountMapper.resolve(userId, parsed)
+		const mapping = await smsAccountMapper.resolve(
+			userId,
+			senderStr,
+			parsed,
+		)
 
 		if (!mapping) {
 			const smsImport = await smsImportsRepo.create({

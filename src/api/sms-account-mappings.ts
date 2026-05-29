@@ -6,22 +6,19 @@ import { get, post, patch, del, type ApiOptions } from './client'
 export interface SmsAccountMapping {
 	id: string
 	userId: string
-	cardLast4: string | null
-	accountLast4: string | null
+	sender: string
 	accountId: string
 	defaultCategoryId: string | null
 }
 
 export interface CreateSmsMappingInput {
-	cardLast4?: string | null
-	accountLast4?: string | null
+	sender: string
 	accountId: string
 	defaultCategoryId?: string | null
 }
 
 export interface UpdateSmsMappingInput {
-	cardLast4?: string | null
-	accountLast4?: string | null
+	sender?: string
 	accountId?: string
 	defaultCategoryId?: string | null
 }

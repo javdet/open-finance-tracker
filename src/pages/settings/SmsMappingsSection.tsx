@@ -29,15 +29,13 @@ function LinkIcon({ className }: { className?: string }) {
 }
 
 interface MappingFormData {
-	cardLast4: string
-	accountLast4: string
+	sender: string
 	accountId: string
 	defaultCategoryId: string
 }
 
 const EMPTY_FORM: MappingFormData = {
-	cardLast4: '',
-	accountLast4: '',
+	sender: '',
 	accountId: '',
 	defaultCategoryId: '',
 }
@@ -62,10 +60,8 @@ function MappingForm({
 
 	function handleSubmit(e: React.FormEvent) {
 		e.preventDefault()
-		if (!form.cardLast4 && !form.accountLast4) {
-			setValidationError(
-				'At least one of Card last 4 or Account last 4 is required',
-			)
+		if (!form.sender.trim()) {
+			setValidationError('SMS sender is required')
 			return
 		}
 		if (!form.accountId) {
@@ -85,55 +81,27 @@ function MappingForm({
 			{validationError && (
 				<p className="text-xs text-red-600 dark:text-red-400">{validationError}</p>
 			)}
-			<div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-				<div>
-					<label
-						htmlFor="mapping-card"
-						className="block text-xs font-medium text-secondary mb-1"
-					>
-						Card last 4 digits
-					</label>
-					<input
-						id="mapping-card"
-						type="text"
-						value={form.cardLast4}
-						onChange={(e) =>
-							setForm((prev) => ({
-								...prev,
-								cardLast4: e.target.value.replace(/\D/g, '').slice(0, 4),
-							}))
-						}
-						placeholder="1234"
-						maxLength={4}
-						pattern="\d{4}"
-						className="w-full rounded-lg border border-strong bg-surface-card px-3 py-2 text-sm text-primary placeholder:text-faint focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
-					/>
-				</div>
-				<div>
-					<label
-						htmlFor="mapping-account-last4"
-						className="block text-xs font-medium text-secondary mb-1"
-					>
-						Account last 4 digits
-					</label>
-					<input
-						id="mapping-account-last4"
-						type="text"
-						value={form.accountLast4}
-						onChange={(e) =>
-							setForm((prev) => ({
-								...prev,
-								accountLast4: e.target.value
-									.replace(/\D/g, '')
-									.slice(0, 4),
-							}))
-						}
-						placeholder="5678"
-						maxLength={4}
-						pattern="\d{4}"
-						className="w-full rounded-lg border border-strong bg-surface-card px-3 py-2 text-sm text-primary placeholder:text-faint focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
-					/>
-				</div>
+			<div>
+				<label
+					htmlFor="mapping-sender"
+					className="block text-xs font-medium text-secondary mb-1"
+				>
+					SMS sender *
+				</label>
+				<input
+					id="mapping-sender"
+					type="text"
+					value={form.sender}
+					onChange={(e) =>
+						setForm((prev) => ({
+							...prev,
+							sender: e.target.value,
+						}))
+					}
+					placeholder="BANGKOKBANK"
+					className="w-full rounded-lg border border-strong bg-surface-card px-3 py-2 text-sm text-primary placeholder:text-faint focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+					required
+				/>
 			</div>
 			<div>
 				<label
@@ -249,8 +217,7 @@ export function SmsMappingsSection() {
 		setError(null)
 		try {
 			await createSmsMapping({
-				cardLast4: data.cardLast4 || null,
-				accountLast4: data.accountLast4 || null,
+				sender: data.sender.trim(),
 				accountId: data.accountId,
 				defaultCategoryId: data.defaultCategoryId || null,
 			})
@@ -272,8 +239,7 @@ export function SmsMappingsSection() {
 		setError(null)
 		try {
 			await updateSmsMapping(id, {
-				cardLast4: data.cardLast4 || null,
-				accountLast4: data.accountLast4 || null,
+				sender: data.sender.trim(),
 				accountId: data.accountId,
 				defaultCategoryId: data.defaultCategoryId || null,
 			})
@@ -320,8 +286,7 @@ export function SmsMappingsSection() {
 
 	function getEditFormData(mapping: SmsAccountMapping): MappingFormData {
 		return {
-			cardLast4: mapping.cardLast4 ?? '',
-			accountLast4: mapping.accountLast4 ?? '',
+			sender: mapping.sender,
 			accountId: mapping.accountId,
 			defaultCategoryId: mapping.defaultCategoryId ?? '',
 		}
@@ -341,8 +306,8 @@ export function SmsMappingsSection() {
 						SMS Account Mappings
 					</h3>
 					<p className="text-sm text-muted mt-0.5">
-						Map bank card/account numbers to Finance Tracker accounts
-						so SMS transactions are booked to the correct account.
+						Map SMS senders (banks) to Finance Tracker accounts so
+						SMS transactions are booked to the correct account.
 					</p>
 				</div>
 				{!isAdding && (
@@ -388,8 +353,8 @@ export function SmsMappingsSection() {
 			) : mappings.length === 0 && !isAdding ? (
 				<div className="rounded-lg border bg-surface px-4 py-6 text-center">
 					<p className="text-sm text-muted">
-						No SMS account mappings configured. Add one to link your
-						bank card to a Finance Tracker account.
+						No SMS account mappings configured. Add one to link an
+						SMS sender to a Finance Tracker account.
 					</p>
 				</div>
 			) : (
@@ -418,34 +383,9 @@ export function SmsMappingsSection() {
 							) : (
 								<div className="flex items-center justify-between px-4 py-3">
 									<div className="flex items-center gap-4 min-w-0">
-										<div className="text-sm">
-											{mapping.cardLast4 && (
-												<span className="inline-flex items-center gap-1 text-secondary">
-													<span className="text-xs text-faint">
-														Card
-													</span>
-													<span className="font-mono font-medium">
-														*{mapping.cardLast4}
-													</span>
-												</span>
-											)}
-											{mapping.cardLast4 &&
-												mapping.accountLast4 && (
-												<span className="text-faint mx-2">
-														/
-												</span>
-											)}
-											{mapping.accountLast4 && (
-												<span className="inline-flex items-center gap-1 text-secondary">
-													<span className="text-xs text-faint">
-														Acct
-													</span>
-													<span className="font-mono font-medium">
-														*{mapping.accountLast4}
-													</span>
-												</span>
-											)}
-										</div>
+										<span className="text-sm font-mono font-medium text-primary shrink-0">
+											{mapping.sender}
+										</span>
 										<span className="text-faint">
 											&rarr;
 										</span>

@@ -13,21 +13,9 @@ function getUserId(req: Request): string {
 	return '1'
 }
 
-const LAST4_RE = /^\d{4}$/
-
-function validateBody(body: {
-	cardLast4?: string | null
-	accountLast4?: string | null
-	accountId?: string
-}) {
-	if (!body.cardLast4 && !body.accountLast4) {
-		return 'At least one of cardLast4 or accountLast4 is required'
-	}
-	if (body.cardLast4 && !LAST4_RE.test(body.cardLast4)) {
-		return 'cardLast4 must be exactly 4 digits'
-	}
-	if (body.accountLast4 && !LAST4_RE.test(body.accountLast4)) {
-		return 'accountLast4 must be exactly 4 digits'
+function validateSender(sender: unknown): string | null {
+	if (typeof sender !== 'string' || !sender.trim()) {
+		return 'sender is required'
 	}
 	return null
 }
@@ -62,8 +50,7 @@ router.post('/', async (req: Request, res: Response) => {
 	try {
 		const userId = getUserId(req)
 		const body = req.body as {
-			cardLast4?: string | null
-			accountLast4?: string | null
+			sender?: string
 			accountId: string
 			defaultCategoryId?: string | null
 		}
@@ -73,7 +60,7 @@ router.post('/', async (req: Request, res: Response) => {
 			return
 		}
 
-		const validationError = validateBody(body)
+		const validationError = validateSender(body.sender)
 		if (validationError) {
 			res.status(400).json({ error: validationError })
 			return
@@ -81,8 +68,7 @@ router.post('/', async (req: Request, res: Response) => {
 
 		const mapping = await mappingsRepo.createMapping({
 			user_id: userId,
-			card_last4: body.cardLast4 ?? null,
-			account_last4: body.accountLast4 ?? null,
+			sender_key: mappingsRepo.normalizeSender(body.sender!),
 			account_id: body.accountId,
 			default_category_id: body.defaultCategoryId ?? null,
 		})
@@ -92,7 +78,7 @@ router.post('/', async (req: Request, res: Response) => {
 		const pgErr = err as { code?: string }
 		if (pgErr.code === '23505') {
 			res.status(409).json({
-				error: 'A mapping with this card/account identifier already exists',
+				error: 'A mapping for this sender already exists',
 			})
 			return
 		}
@@ -104,29 +90,27 @@ router.patch('/:id', async (req: Request, res: Response) => {
 	try {
 		const userId = getUserId(req)
 		const body = req.body as {
-			cardLast4?: string | null
-			accountLast4?: string | null
+			sender?: string
 			accountId?: string
 			defaultCategoryId?: string | null
 		}
 
-		if (body.cardLast4 && !LAST4_RE.test(body.cardLast4)) {
-			res.status(400).json({ error: 'cardLast4 must be exactly 4 digits' })
-			return
-		}
-		if (body.accountLast4 && !LAST4_RE.test(body.accountLast4)) {
-			res
-				.status(400)
-				.json({ error: 'accountLast4 must be exactly 4 digits' })
-			return
+		if (body.sender !== undefined) {
+			const validationError = validateSender(body.sender)
+			if (validationError) {
+				res.status(400).json({ error: validationError })
+				return
+			}
 		}
 
 		const mapping = await mappingsRepo.updateMapping(
 			req.params.id,
 			userId,
 			{
-				card_last4: body.cardLast4,
-				account_last4: body.accountLast4,
+				sender_key:
+					body.sender !== undefined
+						? mappingsRepo.normalizeSender(body.sender)
+						: undefined,
 				account_id: body.accountId,
 				default_category_id: body.defaultCategoryId,
 			},
@@ -141,7 +125,7 @@ router.patch('/:id', async (req: Request, res: Response) => {
 		const pgErr = err as { code?: string }
 		if (pgErr.code === '23505') {
 			res.status(409).json({
-				error: 'A mapping with this card/account identifier already exists',
+				error: 'A mapping for this sender already exists',
 			})
 			return
 		}

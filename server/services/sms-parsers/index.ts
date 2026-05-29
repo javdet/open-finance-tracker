@@ -19,7 +19,7 @@
  *       │  parser.parse(message) → ParsedSms
  *       ▼
  * sms-account-mapper.ts
- *       │  resolve(userId, parsed) → { accountId, categoryId }
+ *       │  resolve(userId, sender, parsed) → { accountId, categoryId }
  *       ▼
  * operationsRepo.createOperation()
  * ```
@@ -81,16 +81,15 @@
  *    - Edge cases — commas in amounts, missing optional fields, etc.
  *
  * 5. **Configure account mappings** so the resolver knows which
- *    finance-tracker account corresponds to the card/account number in
- *    the SMS. Use the Settings UI or call the API directly:
+ *    finance-tracker account corresponds to the SMS sender (bank).
+ *    Use the Settings UI or call the API directly:
  *
  *    ```
  *    POST /api/sms-account-mappings
  *    {
- *      "account_id": "<finance-tracker account UUID>",
- *      "card_last4": "1234",          // for card-spending parsers
- *      "account_last4": "5678",       // for account-level parsers
- *      "default_category_id": "..."   // optional — overrides fallback
+ *      "accountId": "<finance-tracker account UUID>",
+ *      "sender": "BANGKOKBANK",       // trimmed and lowercased on save
+ *      "defaultCategoryId": "..."     // optional — overrides fallback
  *    }
  *    ```
  *

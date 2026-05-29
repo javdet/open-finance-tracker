@@ -13,6 +13,15 @@
  * Account credit:
  *   "BBL: Acct *5678 credit THB 50,000.00 on 23/02/26 Bal THB 200,000.00"
  *
+ * "Transfer to/from your account" notifications (the BBL mobile-banking
+ * format, which uses "Bt" for Baht and an "Xnnnn" masked account number):
+ *   "Transfer to your account X0481 of Bt 1,059.46 via AUTO system;
+ *    the available balance is Bt 93,663.96@10:01."
+ *   "Transfer from your account X0481 of Bt 500.00 via mobile banking;
+ *    the available balance is Bt 9,500.00@14:32."
+ * Note the trailing "@HH:MM" time is appended directly to the balance with
+ * no separating space — the parser tolerates and discards it.
+ *
  * The regexes are intentionally lenient with whitespace and optional keywords
  * so they survive minor carrier reformatting. Patterns will be refined as real
  * samples are collected.
@@ -26,8 +35,17 @@ const SENDER_PATTERNS = [
 	/\bBBKB\b/i,
 ]
 
-const CURRENCY = '(THB|USD|EUR|GBP|JPY|CNY|SGD|AUD|HKD)'
+const CURRENCY = '(THB|Bt|USD|EUR|GBP|JPY|CNY|SGD|AUD|HKD)'
 const AMOUNT = '([\\d,]+\\.\\d{2})'
+
+/**
+ * Normalise a currency token to an ISO 4217 code.
+ * Bangkok Bank writes Thai Baht as "Bt" in some notification formats.
+ */
+function normalizeCurrency(raw: string): string {
+	const code = raw.toUpperCase()
+	return code === 'BT' ? 'THB' : code
+}
 
 /**
  * Card spending pattern.
@@ -63,6 +81,32 @@ const ACCT_RE = new RegExp(
 	+ '(?:\\s+(?:on\\s+)?(\\d{1,2}[/.-]\\d{1,2}[/.-]\\d{2,4})(?:\\s+\\d{1,2}:\\d{2})?)?'
 	+ `(?:\\s+Bal(?:ance)?\\s*${CURRENCY}\\s*${AMOUNT})?`
 	+ '\\s*$',
+	'i',
+)
+
+/**
+ * "Transfer to/from your account" pattern (BBL mobile-banking format).
+ * Captures: [1] direction (to|from), [2] acct last 4, [3] currency,
+ *           [4] amount, [5] method/merchant (optional),
+ *           [6] balance currency (optional), [7] balance (optional)
+ *
+ * Example:
+ *   "Transfer to your account X0481 of Bt 1,059.46 via AUTO system;
+ *    the available balance is Bt 93,663.96@10:01."
+ *
+ * The trailing "@HH:MM" time (no leading space) and final period are
+ * tolerated and discarded.
+ */
+const TRANSFER_RE = new RegExp(
+	'Transfer\\s+(to|from)\\s+your\\s+account\\s+'
+	+ '[X*]?(\\d{4})\\s+'
+	+ 'of\\s+'
+	+ `${CURRENCY}\\s*${AMOUNT}`
+	+ '(?:\\s+via\\s+(.+?))?'
+	+ '(?:[;,]?\\s*(?:the\\s+)?available\\s+balance\\s+is\\s+'
+	+ `${CURRENCY}\\s*${AMOUNT})?`
+	+ '(?:\\s*@\\d{1,2}:\\d{2})?'
+	+ '\\s*\\.?\\s*$',
 	'i',
 )
 
@@ -111,7 +155,7 @@ function tryParseCardUsed(body: string): ParsedSms | null {
 	return {
 		operationType: 'payment',
 		cardLast4: m[1],
-		currencyCode: m[2].toUpperCase(),
+		currencyCode: normalizeCurrency(m[2]),
 		amount: parseAmount(m[3]),
 		merchant: m[4]?.trim() || undefined,
 		transactionDate: m[5] ? parseDate(m[5]) : undefined,
@@ -128,9 +172,30 @@ function tryParseAccount(body: string): ParsedSms | null {
 	return {
 		operationType: debit ? 'payment' : 'income',
 		accountLast4: m[1],
-		currencyCode: m[3].toUpperCase(),
+		currencyCode: normalizeCurrency(m[3]),
 		amount: parseAmount(m[4]),
 		transactionDate: m[5] ? parseDate(m[5]) : undefined,
+		balance: m[7] ? parseAmount(m[7]) : undefined,
+	}
+}
+
+/**
+ * Parse the "Transfer to/from your account" mobile-banking format.
+ * "Transfer to your account"   → money coming in  (income)
+ * "Transfer from your account" → money going out  (payment)
+ */
+function tryParseTransfer(body: string): ParsedSms | null {
+	const m = body.match(TRANSFER_RE)
+	if (!m) return null
+
+	const debit = m[1].trim().toLowerCase() === 'from'
+
+	return {
+		operationType: debit ? 'payment' : 'income',
+		accountLast4: m[2],
+		currencyCode: normalizeCurrency(m[3]),
+		amount: parseAmount(m[4]),
+		merchant: m[5]?.trim() || undefined,
 		balance: m[7] ? parseAmount(m[7]) : undefined,
 	}
 }
@@ -149,11 +214,19 @@ export const bangkokBankParser: SmsParser = {
 		if (SENDER_PATTERNS.some((re) => re.test(sender))) {
 			return true
 		}
-		return /^(?:BBL|BANGKOKBANK|Bangkok\s*Bank)\s*:/i.test(message)
+		if (/^(?:BBL|BANGKOKBANK|Bangkok\s*Bank)\s*:/i.test(message)) {
+			return true
+		}
+		// "Transfer to/from your account ... Bt ..." mobile-banking format,
+		// which carries no bank prefix in the body.
+		return /Transfer\s+(?:to|from)\s+your\s+account\b/i.test(message)
+			&& /\bBt\b/i.test(message)
 	},
 
 	parse(message: string): ParsedSms | null {
 		const body = stripPrefix(message)
-		return tryParseCardUsed(body) ?? tryParseAccount(body)
+		return tryParseCardUsed(body)
+			?? tryParseAccount(body)
+			?? tryParseTransfer(body)
 	},
 }

@@ -608,15 +608,12 @@ CREATE INDEX IF NOT EXISTS sms_imports_user_status_idx
 CREATE TABLE IF NOT EXISTS sms_account_mappings (
 	id                  BIGSERIAL   PRIMARY KEY,
 	user_id             BIGINT      NOT NULL,
-	card_last4          VARCHAR(4),
-	account_last4       VARCHAR(4),
+	sender_key          TEXT        NOT NULL,
 	account_id          BIGINT      NOT NULL,
 	default_category_id BIGINT,
 
-	CONSTRAINT sms_account_mappings_has_identifier_check
-		CHECK (card_last4 IS NOT NULL OR account_last4 IS NOT NULL),
-	CONSTRAINT sms_account_mappings_unique
-		UNIQUE (user_id, card_last4, account_last4),
+	CONSTRAINT sms_account_mappings_sender_unique
+		UNIQUE (user_id, sender_key),
 	CONSTRAINT sms_account_mappings_user_fk
 		FOREIGN KEY (user_id)
 		REFERENCES users (id)

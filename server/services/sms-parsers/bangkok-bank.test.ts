@@ -194,6 +194,69 @@ describe('bangkokBankParser.parse – account credit', () => {
 	})
 })
 
+describe('bangkokBankParser.parse – "Transfer to/from your account" format', () => {
+	it('parses incoming transfer with "Bt", "Xnnnn" account and trailing "@HH:MM"', () => {
+		const msg = 'Transfer to your account X0481 of Bt 1,059.46 via AUTO system; the available balance is Bt 93,663.96@10:01.'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'income',
+			accountLast4: '0481',
+			currencyCode: 'THB',
+			amount: 1059.46,
+			merchant: 'AUTO system',
+			balance: 93663.96,
+		})
+	})
+
+	it('parses outgoing transfer ("from") as a payment', () => {
+		const msg = 'Transfer from your account X0481 of Bt 500.00 via mobile banking; the available balance is Bt 9,500.00@14:32.'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'payment',
+			accountLast4: '0481',
+			currencyCode: 'THB',
+			amount: 500,
+			merchant: 'mobile banking',
+			balance: 9500,
+		})
+	})
+
+	it('parses transfer without a "via" method', () => {
+		const msg = 'Transfer to your account X1234 of Bt 250.00; the available balance is Bt 1,250.00@08:00.'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'income',
+			accountLast4: '1234',
+			currencyCode: 'THB',
+			amount: 250,
+			merchant: undefined,
+			balance: 1250,
+		})
+	})
+
+	it('parses transfer without a balance or trailing time', () => {
+		const msg = 'Transfer to your account X1234 of Bt 75.00 via AUTO system'
+		const result = bangkokBankParser.parse(msg)
+
+		expect(result).toEqual({
+			operationType: 'income',
+			accountLast4: '1234',
+			currencyCode: 'THB',
+			amount: 75,
+			merchant: 'AUTO system',
+			balance: undefined,
+		})
+	})
+
+	it('canParse matches the transfer body even without a bank sender', () => {
+		const msg = 'Transfer to your account X0481 of Bt 1,059.46 via AUTO system; the available balance is Bt 93,663.96@10:01.'
+		expect(bangkokBankParser.canParse('UNKNOWN', msg)).toBe(true)
+	})
+})
+
 describe('bangkokBankParser.parse – date parsing', () => {
 	it('handles DD.MM.YYYY format', () => {
 		const msg = 'BBL: Acct *1111 debit THB 500.00 on 05.03.2026 Bal THB 9,500.00'

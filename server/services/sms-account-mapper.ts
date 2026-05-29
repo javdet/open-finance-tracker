@@ -3,9 +3,8 @@
  * using the DB-backed sms_account_mappings configuration.
  *
  * Resolution order:
- *   1. Look up by card_last4 (from card-spending messages).
- *   2. Look up by account_last4 (from account debit/credit messages).
- *   3. Fall back to the user's first active account.
+ *   1. Look up by normalized SMS sender (webhook `sender` field).
+ *   2. Fall back to the user's first active account.
  *
  * Category resolution:
  *   1. Use the mapping's default_category_id when present.
@@ -98,15 +97,15 @@ async function getFallbackCategory(
  */
 export async function resolve(
 	userId: string,
+	sender: string,
 	parsed: ParsedSms,
 	pool?: Pool,
 ): Promise<ResolvedMapping | null> {
 	const client = pool ?? getPool()
 
-	const mapping = await mappingsRepo.findByIdentifier(
+	const mapping = await mappingsRepo.findBySender(
 		userId,
-		parsed.cardLast4,
-		parsed.accountLast4,
+		mappingsRepo.normalizeSender(sender),
 		client,
 	)
 
