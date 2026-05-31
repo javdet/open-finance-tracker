@@ -8,6 +8,7 @@ export {
 	fetchAccounts,
 	fetchBalanceHistory,
 	createAccount,
+	reorderAccounts,
 	updateAccount,
 } from './accounts'
 export type {

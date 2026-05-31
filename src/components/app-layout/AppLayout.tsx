@@ -6,9 +6,10 @@ import { DEBT_ACCOUNT_TYPES } from '@/types'
 import { clsx } from '@/lib/clsx'
 import { AddOperationModal } from './AddOperationModal'
 import { AddAccountModal, EditAccountModal } from './AddAccountModal'
+import { AccountsList } from './AccountsList'
 import { ScheduledTransactionCalendar } from '@/components/scheduled-transaction-calendar/scheduled-transaction-calendar'
 import { UserMenu } from '@/components/user-menu/UserMenu'
-import { fetchAccounts, fetchLatestExchangeRates } from '@/api'
+import { fetchAccounts, fetchLatestExchangeRates, reorderAccounts } from '@/api'
 
 const navItems = [
 	{ to: '/dashboard', label: 'Dashboard' },
@@ -26,21 +27,6 @@ const STABLECOIN_TO_BASE: Record<string, number> = {
 }
 
 
-function getAccountTypeLabel(accountType: Account['accountType']): string {
-	const labels: Record<Account['accountType'], string> = {
-		cash: 'Cash',
-		card: 'Card',
-		bank: 'Bank',
-		investment: 'Investment',
-		loan: 'Loan',
-		credit_card: 'Credit Card',
-		mortgage: 'Mortgage',
-		crypto: 'Crypto',
-		other: 'Other',
-	}
-	return labels[accountType] ?? accountType
-}
-
 function formatCurrency(amount: number, currencyCode: string): string {
 	try {
 		return new Intl.NumberFormat('en-US', {
@@ -55,25 +41,6 @@ function formatCurrency(amount: number, currencyCode: string): string {
 		}).format(amount)
 		return `${currencyCode} ${formatted}`
 	}
-}
-
-function PencilIcon() {
-	return (
-		<svg
-			className="w-4 h-4"
-			fill="none"
-			stroke="currentColor"
-			viewBox="0 0 24 24"
-			xmlns="http://www.w3.org/2000/svg"
-		>
-			<path
-				strokeLinecap="round"
-				strokeLinejoin="round"
-				strokeWidth={2}
-				d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-			/>
-		</svg>
-	)
 }
 
 function CalendarPlusIcon() {
@@ -173,9 +140,6 @@ export function AppLayout() {
 	const [isAddRecurringOpen, setIsAddRecurringOpen] = useState(false)
 	const [isAddAccountOpen, setIsAddAccountOpen] = useState(false)
 	const [editingAccount, setEditingAccount] = useState<Account | null>(null)
-	const [selectedAccountId, setSelectedAccountId] = useState<string | null>(
-		null,
-	)
 	const [accounts, setAccounts] = useState<Account[]>([])
 	const [accountsError, setAccountsError] = useState<string | null>(null)
 	const [fxRatesToBase, setFxRatesToBase] = useState<Record<string, number>>(
@@ -222,6 +186,48 @@ export function AppLayout() {
 	function handleEditSuccess() {
 		loadAccounts()
 		setEditingAccount(null)
+	}
+
+	function mergeReorderedAccounts(
+		prev: Account[],
+		orderedIds: string[],
+	): Account[] {
+		const byId = new Map(prev.map((a) => [a.id, a]))
+		const reordered = orderedIds
+			.map((id) => byId.get(id))
+			.filter((a): a is Account => a != null)
+		const subsetSet = new Set(orderedIds)
+		const out: Account[] = []
+		let subsetInserted = false
+
+		for (const acc of prev) {
+			if (subsetSet.has(acc.id)) {
+				if (!subsetInserted) {
+					out.push(...reordered)
+					subsetInserted = true
+				}
+			} else {
+				out.push(acc)
+			}
+		}
+
+		if (!subsetInserted) {
+			out.push(...reordered)
+		}
+
+		return out
+	}
+
+	async function handleReorder(orderedIds: string[]) {
+		const previous = accounts
+		setAccounts((prev) => mergeReorderedAccounts(prev, orderedIds))
+
+		try {
+			await reorderAccounts(orderedIds)
+		} catch {
+			setAccounts(previous)
+			loadAccounts()
+		}
 	}
 
 	const activeAccounts = accounts.filter((a) => a.isActive)
@@ -438,64 +444,12 @@ export function AppLayout() {
 							{fxError && (
 								<p className="mt-1 text-xs text-warning">{fxError}</p>
 							)}
-							<ul className="mt-4 space-y-2">
-								{displayedAccounts.map((account) => {
-									const isSelected = selectedAccountId === account.id
-									return (
-										<li
-											key={account.id}
-											className={clsx(
-												'group flex items-center justify-between text-sm rounded-md py-1 -mx-1 px-1',
-											)}
-											onMouseEnter={() =>
-												setSelectedAccountId(account.id)
-											}
-											onMouseLeave={() =>
-												setSelectedAccountId(null)
-											}
-										>
-											<div className="flex flex-col min-w-0 flex-1">
-												<span className="font-medium text-primary truncate">
-													{account.name}
-												</span>
-												<span className="text-xs text-muted">
-													{getAccountTypeLabel(account.accountType)}
-												</span>
-											</div>
-											<div className="flex items-center gap-1 flex-shrink-0">
-												<span
-													className={clsx(
-														'font-medium',
-														accountBalance(account) < 0
-															? 'text-negative'
-															: 'text-positive',
-													)}
-												>
-													{formatCurrency(
-														accountBalance(account),
-														account.currencyCode,
-													)}
-												</span>
-												<button
-													type="button"
-													onClick={() =>
-														handleEdit(account)
-													}
-													className={clsx(
-														'inline-flex items-center justify-center w-6 h-6 rounded border border-emerald-600 text-emerald-600 transition-opacity hover:bg-emerald-50 dark:hover:bg-emerald-950',
-														isSelected
-															? 'opacity-100'
-															: 'opacity-0 group-hover:opacity-100',
-													)}
-													aria-label="Edit account"
-												>
-													<PencilIcon />
-												</button>
-											</div>
-										</li>
-									)
-								})}
-							</ul>
+							<AccountsList
+								accounts={displayedAccounts}
+								getBalance={accountBalance}
+								onEdit={handleEdit}
+								onReorder={handleReorder}
+							/>
 						</div>
 					</div>
 				</aside>

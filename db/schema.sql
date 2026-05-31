@@ -182,6 +182,7 @@ CREATE TABLE IF NOT EXISTS accounts (
 	currency_code   VARCHAR(10)   NOT NULL,
 	initial_balance NUMERIC(18,2) NOT NULL DEFAULT 0,
 	is_active       BOOLEAN       NOT NULL DEFAULT TRUE,
+	sort_order      INTEGER       NOT NULL DEFAULT 0,
 	created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
 
 	CONSTRAINT accounts_name_not_empty_check

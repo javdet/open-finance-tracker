@@ -17,7 +17,7 @@ import { useAuth } from '@/contexts/auth-context'
 type DateRangeDays = 1 | 7 | 31 | 'custom'
 
 type SortOrder = 'asc' | 'desc' | null
-type SortColumn = 'date' | 'account' | 'category' | null
+type SortColumn = 'date' | 'amount' | 'account' | 'category' | null
 
 function cycleSortOrder(current: SortOrder): SortOrder {
 	if (current === null) return 'asc'
@@ -992,6 +992,9 @@ export function TransactionsPage() {
 				const bTime = new Date(b.operationTime).getTime()
 				return order * (aTime - bTime)
 			}
+			if (sortBy === 'amount') {
+				return order * (a.amount - b.amount)
+			}
 			if (sortBy === 'account') {
 				const aName = accountMap[a.accountId] ?? ''
 				const bName = accountMap[b.accountId] ?? ''
@@ -1195,7 +1198,27 @@ export function TransactionsPage() {
 									</button>
 								</th>
 								<th className="border-b px-2 py-2 text-right">
-									Amount
+									<button
+										type="button"
+										onClick={() => handleSortHeaderClick('amount')}
+										className={clsx(
+											'inline-flex w-full items-center justify-end gap-1 font-medium outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-1 rounded',
+											sortBy === 'amount' && sortOrder != null && 'text-emerald-700',
+										)}
+										title={
+											sortBy !== 'amount' || sortOrder === null
+												? 'Click to sort by amount'
+												: `Sorted by amount (${sortOrder === 'asc' ? 'low → high' : 'high → low'}). Click to change.`
+										}
+									>
+										Amount
+										{sortBy === 'amount' && sortOrder === 'asc' && (
+											<span className="text-emerald-600" aria-hidden>↑</span>
+										)}
+										{sortBy === 'amount' && sortOrder === 'desc' && (
+											<span className="text-emerald-600" aria-hidden>↓</span>
+										)}
+									</button>
 								</th>
 								<th className="border-b px-2 py-2">
 									<button

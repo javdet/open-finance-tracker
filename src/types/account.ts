@@ -29,6 +29,7 @@ export interface Account {
 	/** Current balance (initial + operations). Present when API includes it. */
 	balance?: number
 	isActive: boolean
+	sortOrder: number
 	createdAt: string
 }
 

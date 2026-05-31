@@ -40,6 +40,13 @@ export function deleteAccount(id: string, options?: ApiOptions): Promise<void> {
 	return del(`/api/accounts/${encodeURIComponent(id)}`, options)
 }
 
+export function reorderAccounts(
+	orderedIds: string[],
+	options?: ApiOptions,
+): Promise<void> {
+	return patch<void>('/api/accounts/reorder', { orderedIds }, options)
+}
+
 export interface AccountMeta {
 	id: string
 	name: string

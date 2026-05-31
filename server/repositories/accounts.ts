@@ -4,6 +4,15 @@
 import type { Pool } from 'pg'
 import { getPool } from '../db/client.js'
 
+const DEBT_SORT_BASE = 1_000_000
+const SORT_STEP = 10
+
+const DEBT_ACCOUNT_TYPES = new Set([
+	'credit_card',
+	'loan',
+	'mortgage',
+])
+
 export interface AccountRow {
 	id: string
 	user_id: string
@@ -13,6 +22,7 @@ export interface AccountRow {
 	currency_code: string
 	initial_balance: string
 	is_active: boolean
+	sort_order: number
 	created_at: Date
 	balance?: string
 }
@@ -49,8 +59,16 @@ function rowToAccount(row: AccountRow) {
 		initialBalance: Number(row.initial_balance),
 		balance,
 		isActive: row.is_active,
+		sortOrder: Number(row.sort_order),
 		createdAt: row.created_at.toISOString(),
 	}
+}
+
+function isDebtSidebarAccount(
+	accountType: string,
+	balance: number,
+): boolean {
+	return DEBT_ACCOUNT_TYPES.has(accountType) || balance < 0
 }
 
 export async function listAccountsByUser(
@@ -60,7 +78,7 @@ export async function listAccountsByUser(
 	const client = pool ?? getPool()
 	const result = await client.query<AccountRow>(
 		`SELECT a.id, a.user_id, a.name, a.account_type, a.description, a.currency_code,
-		 a.initial_balance, a.is_active, a.created_at,
+		 a.initial_balance, a.is_active, a.sort_order, a.created_at,
 		 (a.initial_balance + COALESCE(out_sum.total, 0) + COALESCE(in_sum.total, 0)) AS balance
 		 FROM accounts a
 		 LEFT JOIN (
@@ -71,7 +89,7 @@ export async function listAccountsByUser(
 		   SELECT transfer_account_id AS account_id, SUM(COALESCE(transfer_amount, -amount))::numeric AS total
 		   FROM operations WHERE transfer_account_id IS NOT NULL AND user_id = $1 GROUP BY transfer_account_id
 		 ) in_sum ON in_sum.account_id = a.id
-		 WHERE a.user_id = $1 ORDER BY a.name`,
+		 WHERE a.user_id = $1 ORDER BY a.sort_order, a.name`,
 		[userId],
 	)
 	return result.rows.map(rowToAccount)
@@ -85,7 +103,7 @@ export async function getAccountById(
 	const client = pool ?? getPool()
 	const result = await client.query<AccountRow>(
 		`SELECT a.id, a.user_id, a.name, a.account_type, a.description, a.currency_code,
-		 a.initial_balance, a.is_active, a.created_at,
+		 a.initial_balance, a.is_active, a.sort_order, a.created_at,
 		 (a.initial_balance + COALESCE(out_sum.total, 0) + COALESCE(in_sum.total, 0)) AS balance
 		 FROM accounts a
 		 LEFT JOIN (
@@ -103,15 +121,36 @@ export async function getAccountById(
 	return row ? rowToAccount(row) : null
 }
 
+async function nextSortOrder(
+	userId: string,
+	forDebt: boolean,
+	client: Pool,
+): Promise<number> {
+	const base = forDebt ? DEBT_SORT_BASE : 0
+	const maxBelow = forDebt ? Number.MAX_SAFE_INTEGER : DEBT_SORT_BASE
+	const result = await client.query<{ max_order: string | null }>(
+		`SELECT MAX(sort_order) AS max_order FROM accounts
+		 WHERE user_id = $1 AND sort_order >= $2 AND sort_order < $3`,
+		[userId, base, maxBelow],
+	)
+	const maxOrder = result.rows[0]?.max_order
+	if (maxOrder == null) {
+		return base + SORT_STEP
+	}
+	return Number(maxOrder) + SORT_STEP
+}
+
 export async function createAccount(
 	data: CreateAccountRow,
 	pool?: Pool,
 ): Promise<ReturnType<typeof rowToAccount>> {
 	const client = pool ?? getPool()
+	const forDebt = DEBT_ACCOUNT_TYPES.has(data.account_type)
+	const sortOrder = await nextSortOrder(data.user_id, forDebt, client)
 	const result = await client.query<AccountRow>(
-		`INSERT INTO accounts (user_id, name, account_type, description, currency_code, initial_balance, is_active)
-		 VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), COALESCE($7, true))
-		 RETURNING id, user_id, name, account_type, description, currency_code, initial_balance, is_active, created_at`,
+		`INSERT INTO accounts (user_id, name, account_type, description, currency_code, initial_balance, is_active, sort_order)
+		 VALUES ($1, $2, $3, $4, $5, COALESCE($6, 0), COALESCE($7, true), $8)
+		 RETURNING id, user_id, name, account_type, description, currency_code, initial_balance, is_active, sort_order, created_at`,
 		[
 			data.user_id,
 			data.name,
@@ -120,6 +159,7 @@ export async function createAccount(
 			data.currency_code,
 			data.initial_balance ?? 0,
 			data.is_active ?? true,
+			sortOrder,
 		],
 	)
 	return rowToAccount(result.rows[0])
@@ -141,7 +181,7 @@ export async function updateAccount(
 		 initial_balance = COALESCE($7, initial_balance),
 		 is_active = COALESCE($8, is_active)
 		 WHERE id = $1 AND user_id = $2
-		 RETURNING id, user_id, name, account_type, description, currency_code, initial_balance, is_active, created_at`,
+		 RETURNING id, user_id, name, account_type, description, currency_code, initial_balance, is_active, sort_order, created_at`,
 		[
 			id,
 			userId,
@@ -155,6 +195,57 @@ export async function updateAccount(
 	)
 	const row = result.rows[0]
 	return row ? rowToAccount(row) : null
+}
+
+export async function reorderAccounts(
+	userId: string,
+	orderedIds: string[],
+	pool?: Pool,
+): Promise<void> {
+	if (orderedIds.length === 0) {
+		return
+	}
+
+	const client = pool ?? getPool()
+	const existing = await client.query<{
+		id: string
+		account_type: string
+		balance: string
+	}>(
+		`SELECT a.id::text AS id, a.account_type,
+		 (a.initial_balance + COALESCE((
+		   SELECT SUM(o.amount)::numeric FROM operations o
+		   WHERE o.user_id = $1 AND o.account_id = a.id
+		 ), 0) + COALESCE((
+		   SELECT SUM(COALESCE(o.transfer_amount, -o.amount))::numeric FROM operations o
+		   WHERE o.user_id = $1 AND o.transfer_account_id = a.id
+		 ), 0)) AS balance
+		 FROM accounts a
+		 WHERE a.user_id = $1 AND a.id = ANY($2::bigint[])`,
+		[userId, orderedIds],
+	)
+
+	if (existing.rows.length !== orderedIds.length) {
+		throw new Error('One or more accounts not found')
+	}
+
+	const useDebtRange = existing.rows.every((row) =>
+		isDebtSidebarAccount(row.account_type, Number(row.balance)),
+	)
+	const base = useDebtRange ? DEBT_SORT_BASE : 0
+
+	const sortOrders = orderedIds.map(
+		(_, index) => base + (index + 1) * SORT_STEP,
+	)
+
+	await client.query(
+		`UPDATE accounts AS a SET sort_order = v.sort_order
+		 FROM (
+		   SELECT * FROM unnest($2::bigint[], $3::int[]) AS t(id, sort_order)
+		 ) v
+		 WHERE a.id = v.id AND a.user_id = $1`,
+		[userId, orderedIds, sortOrders],
+	)
 }
 
 export async function deleteAccount(

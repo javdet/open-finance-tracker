@@ -1,10 +1,17 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo, useCallback } from 'react'
 import type { BudgetItem, Category, BudgetVsActualReport } from '@/types'
 import { fetchBudgetItems } from '@/api/budgets'
 import { fetchCategories } from '@/api'
 import { BudgetItemRow } from './BudgetItemRow'
 import { ActualsOnlyBudgetRow } from './ActualsOnlyBudgetRow'
 import { AddIncomeItemModal } from './AddIncomeItemModal'
+import { BudgetSortableHeader } from './BudgetSortableHeader'
+import {
+	sortBudgetRows,
+	cycleSortOrder,
+	type BudgetSortColumn,
+	type SortOrder,
+} from './budget-table-sort'
 
 import { clsx } from '@/lib/clsx'
 
@@ -39,6 +46,8 @@ export function IncomeSection({
 	const [budgetItems, setBudgetItems] = useState<BudgetItem[]>([])
 	const [categories, setCategories] = useState<Category[]>([])
 	const [isAddModalOpen, setIsAddModalOpen] = useState(false)
+	const [sortBy, setSortBy] = useState<BudgetSortColumn | null>(null)
+	const [sortOrder, setSortOrder] = useState<SortOrder>(null)
 
 	const [isLoading, setIsLoading] = useState(true)
 
@@ -60,6 +69,10 @@ export function IncomeSection({
 
 	// Use report rows for income so we show categories with actuals even without a budget item
 	const incomeRows = report?.rows.filter((r) => r.categoryDirection === 'income') ?? []
+	const displayRows = useMemo(
+		() => sortBudgetRows(incomeRows, sortBy, sortOrder, 'income'),
+		[incomeRows, sortBy, sortOrder],
+	)
 	const budgetItemsByCategory = new Map(
 		budgetItems.map((item) => [item.categoryId, item]),
 	)
@@ -91,6 +104,16 @@ export function IncomeSection({
 		onRefresh()
 	}
 
+	const handleSortHeaderClick = useCallback((column: BudgetSortColumn) => {
+		setSortBy((prevBy) => {
+			if (prevBy !== column) {
+				setSortOrder('asc')
+				return column
+			}
+			setSortOrder((prevOrder) => cycleSortOrder(prevOrder))
+			return prevBy
+		})
+	}, [])
 
 	if (isLoading) {
 		return (
@@ -122,18 +145,37 @@ export function IncomeSection({
 						</colgroup>
 						<thead className="bg-surface">
 							<tr className="text-left text-secondary">
-								<th className="border-b px-4 py-2 font-medium">
-									Category
-								</th>
-								<th className="border-b px-4 py-2 text-right font-medium">
-									Planned, $
-								</th>
-								<th className="border-b px-4 py-2 text-right font-medium">
-									Actual, $
-								</th>
-								<th className="border-b px-4 py-2 text-right font-medium">
-									Difference, $
-								</th>
+								<BudgetSortableHeader
+									label="Category"
+									column="category"
+									sortBy={sortBy}
+									sortOrder={sortOrder}
+									onSort={handleSortHeaderClick}
+								/>
+								<BudgetSortableHeader
+									label="Planned, $"
+									column="planned"
+									align="right"
+									sortBy={sortBy}
+									sortOrder={sortOrder}
+									onSort={handleSortHeaderClick}
+								/>
+								<BudgetSortableHeader
+									label="Actual, $"
+									column="actual"
+									align="right"
+									sortBy={sortBy}
+									sortOrder={sortOrder}
+									onSort={handleSortHeaderClick}
+								/>
+								<BudgetSortableHeader
+									label="Difference, $"
+									column="difference"
+									align="right"
+									sortBy={sortBy}
+									sortOrder={sortOrder}
+									onSort={handleSortHeaderClick}
+								/>
 								<th className="border-b px-4 py-2"></th>
 							</tr>
 						</thead>
@@ -149,7 +191,7 @@ export function IncomeSection({
 									</td>
 								</tr>
 							) : (
-								incomeRows.map((row) => {
+								displayRows.map((row) => {
 									const item = budgetItemsByCategory.get(row.categoryId)
 									const category = categories.find((c) => c.id === row.categoryId)
 									if (item && category) {

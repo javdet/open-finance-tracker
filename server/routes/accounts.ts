@@ -97,6 +97,26 @@ router.post('/', async (req: Request, res: Response) => {
 	}
 })
 
+router.patch('/reorder', async (req: Request, res: Response) => {
+	try {
+		const userId = getUserId(req)
+		const body = req.body as { orderedIds?: string[] }
+		const orderedIds = body.orderedIds
+		if (!Array.isArray(orderedIds) || orderedIds.length === 0) {
+			res.status(400).json({ error: 'orderedIds must be a non-empty array' })
+			return
+		}
+		await accountsRepo.reorderAccounts(userId, orderedIds)
+		res.status(204).send()
+	} catch (err) {
+		console.error('reorderAccounts', err)
+		const message =
+			err instanceof Error ? err.message : 'Failed to reorder accounts'
+		const status = message.includes('not found') ? 400 : 500
+		res.status(status).json({ error: message })
+	}
+})
+
 router.patch('/:id', async (req: Request, res: Response) => {
 	try {
 		const userId = getUserId(req)
