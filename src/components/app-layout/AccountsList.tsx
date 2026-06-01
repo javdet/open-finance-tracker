@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Account } from '@/types'
 import { clsx } from '@/lib/clsx'
+import { formatAmountWithCurrencySuffix } from '@/lib/format-currency'
 
 function getAccountTypeLabel(accountType: Account['accountType']): string {
 	const labels: Record<Account['accountType'], string> = {
@@ -15,21 +16,6 @@ function getAccountTypeLabel(accountType: Account['accountType']): string {
 		other: 'Other',
 	}
 	return labels[accountType] ?? accountType
-}
-
-function formatCurrency(amount: number, currencyCode: string): string {
-	try {
-		return new Intl.NumberFormat('en-US', {
-			style: 'currency',
-			currency: currencyCode,
-			maximumFractionDigits: 0,
-		}).format(amount)
-	} catch {
-		const formatted = new Intl.NumberFormat('en-US', {
-			maximumFractionDigits: 0,
-		}).format(amount)
-		return `${currencyCode} ${formatted}`
-	}
 }
 
 function GripIcon() {
@@ -206,7 +192,7 @@ export function AccountsList({
 	}
 
 	return (
-		<ul className="mt-4 space-y-2">
+		<ul className="mt-3 space-y-1.5 pl-0">
 			{items.map((account) => {
 				const isHovered = hoveredId === account.id
 				const isDragging = draggingId === account.id
@@ -217,7 +203,7 @@ export function AccountsList({
 						key={account.id}
 						ref={(el) => setRowRef(account.id, el)}
 						className={clsx(
-							'group flex items-center gap-1 text-sm rounded-md py-1 -mx-1 px-1',
+							'group flex items-center gap-1 text-sm rounded-md py-1 pl-0 pr-1',
 							isDragging && 'bg-surface-hover shadow-sm z-10 relative',
 						)}
 						onMouseEnter={() => setHoveredId(account.id)}
@@ -226,7 +212,7 @@ export function AccountsList({
 						<button
 							type="button"
 							className={clsx(
-								'flex-shrink-0 inline-flex items-center justify-center w-5 h-6 rounded cursor-grab touch-none active:cursor-grabbing text-muted hover:text-secondary',
+								'flex-shrink-0 inline-flex items-center justify-center w-4 h-6 rounded cursor-grab touch-none active:cursor-grabbing text-muted hover:text-secondary',
 								isHovered || isDragging
 									? 'opacity-100'
 									: 'opacity-0 group-hover:opacity-100',
@@ -256,7 +242,10 @@ export function AccountsList({
 									balance < 0 ? 'text-negative' : 'text-positive',
 								)}
 							>
-								{formatCurrency(balance, account.currencyCode)}
+								{formatAmountWithCurrencySuffix(
+									balance,
+									account.currencyCode,
+								)}
 							</span>
 							<button
 								type="button"

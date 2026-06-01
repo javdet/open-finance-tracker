@@ -4,6 +4,7 @@ import { NavLink } from 'react-router-dom'
 import type { Account } from '@/types'
 import { DEBT_ACCOUNT_TYPES } from '@/types'
 import { clsx } from '@/lib/clsx'
+import { formatAmountWithCurrencySuffix } from '@/lib/format-currency'
 import { AddOperationModal } from './AddOperationModal'
 import { AddAccountModal, EditAccountModal } from './AddAccountModal'
 import { AccountsList } from './AccountsList'
@@ -26,22 +27,6 @@ const STABLECOIN_TO_BASE: Record<string, number> = {
 	USDC: 1,
 }
 
-
-function formatCurrency(amount: number, currencyCode: string): string {
-	try {
-		return new Intl.NumberFormat('en-US', {
-			style: 'currency',
-			currency: currencyCode,
-			maximumFractionDigits: 0,
-		}).format(amount)
-	} catch {
-		// USDT, USDC and other non-ISO codes may throw; fallback to plain format
-		const formatted = new Intl.NumberFormat('en-US', {
-			maximumFractionDigits: 0,
-		}).format(amount)
-		return `${currencyCode} ${formatted}`
-	}
-}
 
 function CalendarPlusIcon() {
 	return (
@@ -71,65 +56,41 @@ function CalendarPlusIcon() {
 	)
 }
 
-function AssetsIcon() {
+function WalletIcon() {
 	return (
 		<svg
 			className="w-5 h-5"
-			viewBox="0 0 24 24"
 			fill="none"
+			stroke="currentColor"
+			viewBox="0 0 24 24"
 			xmlns="http://www.w3.org/2000/svg"
 			aria-hidden
 		>
 			<path
-				d="M7 4l5-3 5 3v10l-5 3-5-3V4z"
-				fill="none"
-			/>
-			<path
-				d="M8 16l4-12 4 12"
-				className="stroke-positive"
-				strokeWidth={2.5}
 				strokeLinecap="round"
 				strokeLinejoin="round"
-			/>
-			<path
-				d="M9.5 12h5"
-				className="stroke-positive"
 				strokeWidth={2}
-				strokeLinecap="round"
-			/>
-			<path
-				d="M19 14v5m0 0l-2-2m2 2l2-2"
-				className="stroke-negative"
-				strokeWidth={1.5}
-				strokeLinecap="round"
-				strokeLinejoin="round"
+				d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"
 			/>
 		</svg>
 	)
 }
 
-function DebtsIcon() {
+function CreditCardIcon() {
 	return (
 		<svg
 			className="w-5 h-5"
-			viewBox="0 0 24 24"
 			fill="none"
+			stroke="currentColor"
+			viewBox="0 0 24 24"
 			xmlns="http://www.w3.org/2000/svg"
 			aria-hidden
 		>
 			<path
-				d="M12 3v14m0 0l-5-5m5 5l5-5"
-				className="stroke-negative"
-				strokeWidth={2.5}
 				strokeLinecap="round"
 				strokeLinejoin="round"
-			/>
-			<path
-				d="M19 10V5m0 0l-2 2m2-2l2 2"
-				className="stroke-positive"
-				strokeWidth={1.5}
-				strokeLinecap="round"
-				strokeLinejoin="round"
+				strokeWidth={2}
+				d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
 			/>
 		</svg>
 	)
@@ -376,18 +337,11 @@ export function AppLayout() {
 				<aside className="w-full md:w-72 border-b md:border-b-0 md:border-r bg-surface-alt">
 					<div className="p-4">
 						<div className="bg-surface-card rounded-lg border shadow-sm p-4">
-							<div className="flex items-baseline justify-between gap-2">
-								<div>
-									<p className="text-xs font-semibold uppercase tracking-wide text-muted">
-										{showDebts ? 'Debts' : 'Money'}
-									</p>
-									<p className="text-xs text-muted">
-										{showDebts
-											? 'Loans & credit'
-											: 'Accounts & balance'}
-									</p>
-								</div>
-								<div className="flex items-center gap-1">
+							<div>
+								<p className="text-xs font-semibold uppercase tracking-wide text-muted">
+									{showDebts ? 'Debts' : 'Money'}
+								</p>
+								<div className="mt-2 flex items-center justify-end gap-1">
 									<button
 										type="button"
 										onClick={() =>
@@ -406,9 +360,9 @@ export function AppLayout() {
 										}
 									>
 										{showDebts ? (
-											<AssetsIcon />
+											<WalletIcon />
 										) : (
-											<DebtsIcon />
+											<CreditCardIcon />
 										)}
 									</button>
 									<button
@@ -419,22 +373,22 @@ export function AppLayout() {
 									>
 										+
 									</button>
-									<p
-										className={clsx(
-											'text-base font-semibold',
-											showDebts
-												? 'text-negative'
-												: displayedTotal < 0
-													? 'text-negative'
-													: 'text-positive',
-										)}
-									>
-										{formatCurrency(
-											displayedTotal,
-											BASE_CURRENCY_CODE,
-										)}
-									</p>
 								</div>
+								<p
+									className={clsx(
+										'mt-2 text-lg font-semibold',
+										showDebts
+											? 'text-negative'
+											: displayedTotal < 0
+												? 'text-negative'
+												: 'text-positive',
+									)}
+								>
+									{formatAmountWithCurrencySuffix(
+										displayedTotal,
+										BASE_CURRENCY_CODE,
+									)}
+								</p>
 							</div>
 							{accountsError && (
 								<p className="mt-2 text-xs text-warning">
