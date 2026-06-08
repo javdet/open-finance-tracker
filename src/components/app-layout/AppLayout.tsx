@@ -341,54 +341,56 @@ export function AppLayout() {
 								<p className="text-xs font-semibold uppercase tracking-wide text-muted">
 									{showDebts ? 'Debts' : 'Money'}
 								</p>
-								<div className="mt-2 flex items-center justify-end gap-1">
-									<button
-										type="button"
-										onClick={() =>
-											setShowDebts((prev) => !prev)
-										}
-										className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-strong bg-surface-card hover:bg-surface-hover"
-										aria-label={
+								<div className="mt-2 flex items-center justify-between gap-2">
+									<p
+										className={clsx(
+											'text-lg font-semibold',
 											showDebts
-												? 'Switch to assets'
-												: 'Switch to debts'
-										}
-										title={
-											showDebts
-												? 'Show assets'
-												: 'Show debts'
-										}
-									>
-										{showDebts ? (
-											<WalletIcon />
-										) : (
-											<CreditCardIcon />
-										)}
-									</button>
-									<button
-										type="button"
-										onClick={() => setIsAddAccountOpen(true)}
-										className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-emerald-600 bg-surface-card text-sm font-medium text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 hover:border-emerald-700"
-										aria-label="Add account"
-									>
-										+
-									</button>
-								</div>
-								<p
-									className={clsx(
-										'mt-2 text-lg font-semibold',
-										showDebts
-											? 'text-negative'
-											: displayedTotal < 0
 												? 'text-negative'
-												: 'text-positive',
-									)}
-								>
-									{formatAmountWithCurrencySuffix(
-										displayedTotal,
-										BASE_CURRENCY_CODE,
-									)}
-								</p>
+												: displayedTotal < 0
+													? 'text-negative'
+													: 'text-positive',
+										)}
+									>
+										{formatAmountWithCurrencySuffix(
+											displayedTotal,
+											BASE_CURRENCY_CODE,
+										)}
+									</p>
+									<div className="flex items-center gap-1 flex-shrink-0">
+										<button
+											type="button"
+											onClick={() =>
+												setShowDebts((prev) => !prev)
+											}
+											className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-strong bg-surface-card hover:bg-surface-hover"
+											aria-label={
+												showDebts
+													? 'Switch to assets'
+													: 'Switch to debts'
+											}
+											title={
+												showDebts
+													? 'Show assets'
+													: 'Show debts'
+											}
+										>
+											{showDebts ? (
+												<WalletIcon />
+											) : (
+												<CreditCardIcon />
+											)}
+										</button>
+										<button
+											type="button"
+											onClick={() => setIsAddAccountOpen(true)}
+											className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded border border-emerald-600 bg-surface-card text-sm font-medium text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950 hover:border-emerald-700"
+											aria-label="Add account"
+										>
+											+
+										</button>
+									</div>
+								</div>
 							</div>
 							{accountsError && (
 								<p className="mt-2 text-xs text-warning">
