@@ -1,15 +1,114 @@
 ---
 alwaysApply: true
 ---
+## Project
 
-I want to develop finance tracker. Main feature requests: 
-1. May work in desktop and mobile browsers. 
-2. I want to have panel with balance all my accounts (cash, bank card, crypto wallet) in various currency. Main currency is USD. 
-3. I want to add payments, incomes, transfers events manually. 
-4. List of transaction categories should be editable. 
-5. I need to make a budget on month: expenses and incomes by categories. I want to see plan, fact, different. We need to build in the ability to retrieve data from SMS or banking APIs in the future. I don't want to always have to enter transactions manually. 
-Also I will want to see financial goals and analitic charts. Tech stack: I think would be better if we use web app (based on react) with modern adaptive interface. Postgres for storing data. All statrs via docker-compose on linux host. As example functionality take a look on https://easyfinance.ru/info/ 
+Single-user (per-deployment) personal finance tracker: multi-currency accounts, manual + auto-imported transactions, editable categories, monthly plan-vs-actual budgets, scheduled/recurring transactions, and auto-import from bank SMS and blockchain wallets. Base currency is USD. Runs as one Express process serving both the REST API and the built React SPA, against Postgres, via docker-compose.
 
-# Important Rules
-1. Make a modern UI/UX design with best modern practices
-1. Don't execute npx, npm on local host
+## Commands
+
+```bash
+npm run dev          # Vite dev server, http://localhost:5173
+npm run server       # tsx server/index.ts, http://localhost:3001 (needs DATABASE_URL)
+npm run build        # tsc -b && vite build
+npm run lint         # eslint .
+npm run test         # vitest run (both projects)
+npm run test:watch
+```
+
+Vitest is configured with two projects (see [vitest.config.ts](vitest.config.ts)):
+- `frontend` — jsdom, `src/**/*.test.{ts,tsx}`, setup file [src/test-setup.ts](src/test-setup.ts)
+- `backend` — node, `server/**/*.test.ts`
+
+Run a subset:
+```bash
+npx vitest run server/services/sms-parsers/          # one directory
+npx vitest run --project backend                     # one project
+npx vitest run -t 'parses payment'                   # by test name
+```
+
+`npm run build` only type-checks `src` ([tsconfig.json](tsconfig.json)). Server code has its own config — type-check it explicitly:
+```bash
+npx tsc -p tsconfig.server.json --noEmit
+```
+
+### Constraint from .cursor/rules/main.mdc
+
+> Don't execute npx, npm on local host
+
+Prefer running commands inside the container, e.g. `docker compose exec app npx vitest run server/services/sms-parsers/`. Ask before running npm/npx on the host.
+
+## Running with Docker
+
+```bash
+docker compose up -d               # traefik + postgres + db-init + app
+docker compose up -d --build app   # rebuild after code changes
+docker compose --profile tunnel up -d   # also start Cloudflare Tunnel (needed for the SMS webhook)
+```
+
+The `db-init` one-shot service applies [db/schema.sql](db/schema.sql) (fully idempotent — `IF NOT EXISTS` everywhere) on every start. Postgres data lives in `./data`. Env vars are documented in [.env.example](.env.example); auth bootstrap uses `INITIAL_LOGIN` / `INITIAL_PASSWORD` / `SESSION_SECRET`, with `RESET_CREDENTIALS=true` as the recovery path.
+
+Push to `main` builds and pushes `javdet/finance-tracker:latest` and SSH-deploys it ([.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml)). The Docker build runs `npm run test` — a failing test breaks the deploy.
+
+## Architecture
+
+### Backend layering (server/)
+
+Strict three layers, no framework beyond Express + `pg`:
+
+- **routes/** — HTTP only: parse/validate input, call repo or service, map errors to status codes. Every route module defines its own local `getUserId(req)` that reads `x-user-id` (set by auth middleware) or `?userId=`, defaulting to `'1'`.
+- **repositories/** — raw parameterized SQL against the shared pool from [server/db/client.ts](server/db/client.ts). Each exports `*Row` interfaces mirroring snake_case DB columns plus a private `rowToX()` that converts to the camelCase API shape and `Number()`s numeric strings (`pg` returns `NUMERIC` as string — always convert). Functions take an optional trailing `pool?: Pool` so tests and multi-step services can pass a client.
+- **services/** — cross-repository business logic (budget-vs-actual, balance history, currency conversion, SMS mapping, blockchain polling).
+
+Routes are mounted in [server/index.ts](server/index.ts). All `/api/*` routes sit behind `sessionAuth` except `/api/auth`, `/api/health`, and `/api/sms-webhook` (which uses `apiKeyAuth` internally). Both middlewares authenticate and then set `req.headers['x-user-id']`, so downstream handlers share one `getUserId` shape. Sessions are Postgres-backed via `connect-pg-simple`. In production the same process also serves `dist/` with an SPA catch-all.
+
+### Frontend layering (src/)
+
+- **api/** — one module per resource, thin wrappers over `get/post/patch/del` from [src/api/client.ts](src/api/client.ts); re-exported through [src/api/index.ts](src/api/index.ts). The client picks its base URL from `VITE_API_URL`, else same-origin in prod, else `http://localhost:3001` in dev, and always sends `credentials: 'include'`.
+- **pages/** — route-level components; routing and the `AuthGuard` live in [src/app/App.tsx](src/app/App.tsx).
+- **contexts/** — `auth-context` and `theme-context`. No Redux, no react-query: data fetching is `useState` + `useEffect` + `useCallback` inside pages.
+- **types/** — camelCase mirrors of the DB shapes, kept in sync with the enums in `db/schema.sql`.
+
+Import via the `@/` alias (`@/*` → `src/*`), configured in tsconfig, vite, and vitest.
+
+### Data model notes ([db/schema.sql](db/schema.sql))
+
+- `operations` is **RANGE-partitioned on `operation_time`** (monthly, `operations_YYYY_MM`, plus `operations_default`). Primary key is `(id, operation_time)`. Partitions must be created ahead of time — see [db/PARTITION_MAINTENANCE.md](db/PARTITION_MAINTENANCE.md) and `db/scripts/maintain-operations-partitions.sql`.
+- `operations.amount` is **signed** (negative for payments) and only constrained to `<> 0`. Aggregations therefore use `ABS(amount)`.
+- `amount_in_base` is a nullable denormalized column. Reporting SQL uses a COALESCE ladder: `amount_in_base` → `ABS(amount)` when currency matches base → stablecoin 1:1 → divide by the latest `exchange_rates` row. `USDT`/`USDC` are always treated as 1:1 with USD (see [server/services/currency-conversion.ts](server/services/currency-conversion.ts)).
+- CHECK constraints encode operation invariants: transfers require `transfer_account_id` and forbid `category_id`; payments/incomes require `category_id` and forbid `transfer_account_id`. Crypto accounts are restricted to `USDT`/`USDC`.
+- `db/scripts/*.sql` are one-off, run-once migrations against existing databases. `schema.sql` is the current cumulative truth; when adding a column, update **both**.
+- Exchange rates come from the Frankfurter API, proxied by `/api/exchange-rates` and cached into `exchange_rates` by [server/services/exchange-rate-cache.ts](server/services/exchange-rate-cache.ts).
+
+### Budgets
+
+A budget is a date range plus `budget_items` (planned amount per category). `POST /api/budgets/monthly` find-or-creates the budget for a month, so the UI never has to manage budget lifecycle. `GET /api/budgets/:id/budget-vs-actual` ([server/services/budget-vs-actual.ts](server/services/budget-vs-actual.ts)) is the main report: it joins planned amounts against actual operations *and* projected scheduled transactions, converts everything to the budget's base currency, and includes rows for categories that have actuals but no plan. **Budget templates** are reusable item sets that can be applied to a budget.
+
+### SMS auto-import
+
+`POST /api/sms-webhook` (API-key auth, typically driven by an iOS Shortcut) → `findParser(sender, message)` → `parser.parse()` → `sms-account-mapper` resolves account + category → `operationsRepo.createOperation()`. Every attempt is logged to `sms_imports`, deduplicated by `(user_id, message_hash)`.
+
+[server/services/sms-parsers/index.ts](server/services/sms-parsers/index.ts) holds the `SmsParser` interface and a full step-by-step guide for adding a bank parser — read it before adding one. Parsers are registered in [server/services/sms-parsers/register.ts](server/services/sms-parsers/register.ts) and **order matters**: the first `canParse()` match wins, so specific parsers go before generic ones. Each parser has a colocated `*.test.ts`.
+
+### Blockchain auto-import
+
+`wallet_watches` rows are polled by a background interval poller ([server/services/blockchain/poller.ts](server/services/blockchain/poller.ts)) started from `server/index.ts` after listen. Per-chain explorer clients (Etherscan / TronGrid / Helius) live in `server/services/blockchain/` behind a `getClient(chain)` factory. New USDT/USDC transfers are deduplicated by `(chain, tx_hash)` in `blockchain_imports` and turned into operations.
+
+## Conventions
+
+From [.cursor/rules/react.mdc](.cursor/rules/react.mdc) and as consistently practiced in the codebase:
+
+- **Tabs** for indentation, single quotes, **no semicolons**, trailing commas in multiline literals, `===` always.
+- Files: kebab-case for directories; components are PascalCase files in some folders (`AppLayout.tsx`) and kebab-case in others (`expense-chart.tsx`) — match the folder you're in.
+- Functional components declared with the `function` keyword and named exports (`export default` appears only in `src/app/App.tsx` and in `server/routes/*` router modules).
+- `handleX` for event handlers, `isX`/`hasX` for booleans, `useX` for hooks.
+- Every module starts with a block comment stating its purpose; exported interfaces and non-obvious functions get JSDoc.
+- TS is strict with `noUnusedLocals` / `noUnusedParameters` — unused imports fail the build.
+- Server imports use explicit `.js` extensions (NodeNext ESM); frontend imports use the `@/` alias without extensions.
+
+### Styling
+
+Tailwind with `darkMode: 'class'`. **Never hardcode colors** — use the semantic tokens defined as CSS variables in [src/index.css](src/index.css) and mapped in [tailwind.config.js](tailwind.config.js): `surface`/`surface-card`/`surface-alt`/`surface-hover`, `text-primary`/`secondary`/`muted`/`faint`, `positive`/`negative`/`warning`, `border`/`border-subtle`/`border-strong`. Recharts colors come from the `--chart-*` variables. Both light and `.dark` palettes must be updated when adding a token. Layouts are mobile-first and must work on phone and desktop.
+
+Currency is rendered with the suffix helpers in [src/lib/format-currency.ts](src/lib/format-currency.ts), not raw `Intl` calls.
+

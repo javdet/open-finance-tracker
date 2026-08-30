@@ -955,14 +955,7 @@ export function TransactionsPage() {
 	}, [loadOperations])
 
 	useEffect(() => {
-		const handler = () => {
-			setExtraDays((prev) => {
-				if (prev === 0) {
-					queueMicrotask(() => loadOperations())
-				}
-				return 0
-			})
-		}
+		const handler = () => loadOperations()
 		window.addEventListener('operation-created', handler)
 		return () => window.removeEventListener('operation-created', handler)
 	}, [loadOperations])
