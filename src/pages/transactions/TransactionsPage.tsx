@@ -711,6 +711,130 @@ function EditOperationModal({
 	)
 }
 
+interface CategoryFilterProps {
+	categories: Category[]
+	value: string
+	onChange: (categoryId: string) => void
+}
+
+/** Searchable dropdown that filters the transactions list by a category (parents include subcategories). */
+function CategoryFilter({ categories, value, onChange }: CategoryFilterProps) {
+	const [isOpen, setIsOpen] = useState(false)
+	const [search, setSearch] = useState('')
+	const containerRef = useRef<HTMLDivElement>(null)
+
+	useEffect(() => {
+		if (!isOpen) return
+		function handleClickOutside(event: MouseEvent) {
+			if (
+				containerRef.current &&
+				!containerRef.current.contains(event.target as Node)
+			) {
+				setIsOpen(false)
+				setSearch('')
+			}
+		}
+		document.addEventListener('mousedown', handleClickOutside)
+		return () => document.removeEventListener('mousedown', handleClickOutside)
+	}, [isOpen])
+
+	const sections = useMemo(() => {
+		const query = search.trim().toLowerCase()
+		const matches = (c: Category) => !query || c.name.toLowerCase().includes(query)
+		return [
+			{ title: 'Expenses', items: orderedCategoriesForType(categories, 'expense').filter(matches) },
+			{ title: 'Income', items: orderedCategoriesForType(categories, 'income').filter(matches) },
+		].filter((s) => s.items.length > 0)
+	}, [categories, search])
+
+	const selected = categories.find((c) => c.id === value)
+
+	function handleSelect(categoryId: string) {
+		onChange(categoryId)
+		setIsOpen(false)
+		setSearch('')
+	}
+
+	return (
+		<div ref={containerRef} className="relative">
+			<button
+				type="button"
+				onClick={() => setIsOpen((prev) => !prev)}
+				className={clsx(
+					'flex max-w-[10rem] items-center gap-1 rounded px-2.5 py-1 text-sm font-medium transition-colors',
+					value
+						? 'bg-emerald-600 text-white'
+						: 'bg-surface-hover text-secondary hover:bg-surface-hover',
+				)}
+				aria-haspopup="listbox"
+				aria-expanded={isOpen}
+				aria-label="Filter by category"
+			>
+				<span className="truncate">{selected?.name ?? 'Category'}</span>
+				<span aria-hidden>▾</span>
+			</button>
+			{isOpen && (
+				<div className="absolute right-0 top-full mt-2 z-30 w-64 rounded-md border bg-surface-card shadow-lg">
+					<div className="p-2 border-b border-subtle">
+						<input
+							type="text"
+							value={search}
+							onChange={(e) => setSearch(e.target.value)}
+							autoFocus
+							placeholder="Search categories…"
+							className="w-full rounded border border-strong bg-surface-card text-primary px-2 py-1 text-xs shadow-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
+						/>
+					</div>
+					<ul role="listbox" className="max-h-72 overflow-auto py-1" aria-label="Category filter options">
+						{!search.trim() && (
+							<li
+								role="option"
+								aria-selected={!value}
+								className={clsx(
+									'cursor-pointer px-2 py-1.5 text-sm hover:bg-surface-hover',
+									!value ? 'text-emerald-700 dark:text-emerald-300 font-semibold' : 'text-secondary',
+								)}
+								onClick={() => handleSelect('')}
+							>
+								All categories
+							</li>
+						)}
+						{sections.map((section) => (
+							<li key={section.title}>
+								<p className="px-2 pt-2 pb-0.5 text-xs font-semibold text-muted">
+									{section.title}
+								</p>
+								<ul>
+									{section.items.map((cat) => (
+										<li
+											key={cat.id}
+											role="option"
+											aria-selected={value === cat.id}
+											className={clsx(
+												'cursor-pointer px-2 py-1.5 text-sm hover:bg-surface-hover',
+												value === cat.id
+													? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300'
+													: 'text-secondary',
+												cat.parentCategoryId ? 'pl-4 font-normal' : 'font-semibold',
+											)}
+											onClick={() => handleSelect(cat.id)}
+										>
+											{cat.name}
+										</li>
+									))}
+								</ul>
+							</li>
+						))}
+						{sections.length === 0 && (
+							<li className="px-2 py-1.5 text-sm text-muted">No categories found</li>
+						)}
+					</ul>
+				</div>
+			)}
+		</div>
+	)
+}
+
 interface ExportCsvModalProps {
 	isOpen: boolean
 	onClose: () => void
@@ -846,6 +970,8 @@ export function TransactionsPage() {
 	const [dateRangeDays, setDateRangeDays] = useState<DateRangeDays>(7)
 	const [accountMap, setAccountMap] = useState<Record<string, string>>({})
 	const [categoryMap, setCategoryMap] = useState<Record<string, string>>({})
+	const [categories, setCategories] = useState<Category[]>([])
+	const [categoryFilterId, setCategoryFilterId] = useState('')
 	const [selectedTransactionId, setSelectedTransactionId] = useState<
 		string | null
 	>(null)
@@ -903,6 +1029,7 @@ export function TransactionsPage() {
 		fetchOperations({
 			fromTime,
 			toTime,
+			categoryId: categoryFilterId || undefined,
 			limit: 100,
 		})
 			.then((res) => {
@@ -915,7 +1042,7 @@ export function TransactionsPage() {
 					setIsLoadingMore(false)
 				}
 			})
-	}, [dateRangeDays, customFrom, customTo, extraDays])
+	}, [dateRangeDays, customFrom, customTo, extraDays, categoryFilterId])
 
 	useEffect(() => {
 		fetchAccounts()
@@ -940,12 +1067,13 @@ export function TransactionsPage() {
 
 	useEffect(() => {
 		fetchCategories()
-			.then((categories) => {
+			.then((categoriesList) => {
 				const map: Record<string, string> = {}
-				categories.forEach((c) => {
+				categoriesList.forEach((c) => {
 					map[c.id] = c.name
 				})
 				setCategoryMap(map)
+				setCategories(categoriesList)
 			})
 			.catch(() => {})
 	}, [])
@@ -1046,7 +1174,15 @@ export function TransactionsPage() {
 				<h2 className="text-lg font-semibold text-primary">
 					Transactions
 				</h2>
-			<div className="flex items-center gap-1">
+			<div className="flex flex-wrap items-center gap-1">
+				<CategoryFilter
+					categories={categories}
+					value={categoryFilterId}
+					onChange={(id) => {
+						setExtraDays(0)
+						setCategoryFilterId(id)
+					}}
+				/>
 				{([1, 7, 31] as const).map((days) => (
 					<button
 						key={days}

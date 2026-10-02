@@ -109,7 +109,10 @@ export async function listOperations(
 		paramIndex += 1
 	}
 	if (options.categoryId) {
-		conditions.push(`category_id = $${paramIndex}`)
+		// Selecting a parent category also matches its direct subcategories
+		conditions.push(
+			`category_id IN (SELECT id FROM categories WHERE id = $${paramIndex} OR parent_category_id = $${paramIndex})`,
+		)
 		params.push(options.categoryId)
 		paramIndex += 1
 	}

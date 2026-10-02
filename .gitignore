@@ -29,3 +29,4 @@ certs/*.crt
 certs/*.key
 traefik/dynamic.yml
 CLAUDE.md
+.mcp.json
