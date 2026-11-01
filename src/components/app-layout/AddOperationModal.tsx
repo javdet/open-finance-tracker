@@ -571,12 +571,25 @@ export function AddOperationModal({
 						<label className="block text-xs font-medium text-secondary mb-1">
 							Comments:
 						</label>
-						<textarea
-							rows={3}
-							value={notes}
-							onChange={(e) => setNotes(e.target.value)}
-							className="block w-full resize-none rounded border border-strong bg-surface-card px-2 py-1 text-sm text-primary shadow-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
-						/>
+						<div className="relative">
+							<textarea
+								rows={3}
+								value={notes}
+								onChange={(e) => setNotes(e.target.value)}
+								className="block w-full resize-none rounded border border-strong bg-surface-card pl-2 pr-8 py-1 text-sm text-primary shadow-sm focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:border-emerald-500"
+							/>
+							{notes && (
+								<button
+									type="button"
+									onClick={() => setNotes('')}
+									className="absolute top-1 right-1 inline-flex h-6 w-6 items-center justify-center rounded-full text-xs text-muted hover:bg-surface-hover hover:text-primary"
+									aria-label="Clear comment"
+									title="Clear comment"
+								>
+									✕
+								</button>
+							)}
+						</div>
 					</div>
 				</div>
 
