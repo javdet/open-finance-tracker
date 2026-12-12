@@ -11,7 +11,9 @@ export function LoginPage() {
 	const navigate = useNavigate()
 	const location = useLocation()
 
-	const from = (location.state as { from?: { pathname: string } })?.from?.pathname ?? '/dashboard'
+	// Keep the query string: the OAuth consent page (/oauth/consent?…) needs it after login.
+	const fromLocation = (location.state as { from?: { pathname: string; search?: string } })?.from
+	const from = fromLocation ? `${fromLocation.pathname}${fromLocation.search ?? ''}` : '/dashboard'
 	const passwordReset = (location.state as { passwordReset?: boolean })?.passwordReset
 
 	async function handleSubmit(e: React.FormEvent) {

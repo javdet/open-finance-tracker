@@ -359,11 +359,8 @@ CREATE TABLE IF NOT EXISTS operations (
 		REFERENCES categories (id),
 	CONSTRAINT operations_currency_fk
 		FOREIGN KEY (currency_code)
-		REFERENCES currencies (code),
-	CONSTRAINT operations_scheduled_tx_fk
-		FOREIGN KEY (scheduled_transaction_id)
-		REFERENCES scheduled_transactions (id)
-		ON DELETE SET NULL
+		REFERENCES currencies (code)
+	-- operations_scheduled_tx_fk is added after scheduled_transactions exists
 ) PARTITION BY RANGE (operation_time);
 
 CREATE TABLE IF NOT EXISTS operations_default
@@ -527,16 +524,39 @@ CREATE INDEX IF NOT EXISTS scheduled_transactions_user_category_idx
 	ON scheduled_transactions (user_id, category_id)
 	WHERE category_id IS NOT NULL;
 
+-- operations.scheduled_transaction_id -> scheduled_transactions; declared here
+-- because operations is created before scheduled_transactions. Databases migrated
+-- by db/scripts/add-scheduled-transaction-id-to-operations.sql already have this
+-- FK under an auto-generated name, so match on the referenced table, not the name.
+DO $$
+BEGIN
+	IF NOT EXISTS (
+		SELECT 1
+		FROM pg_constraint
+		WHERE contype = 'f'
+			AND conrelid = 'operations'::regclass
+			AND confrelid = 'scheduled_transactions'::regclass
+	) THEN
+		ALTER TABLE operations
+			ADD CONSTRAINT operations_scheduled_tx_fk
+			FOREIGN KEY (scheduled_transaction_id)
+			REFERENCES scheduled_transactions (id)
+			ON DELETE SET NULL;
+	END IF;
+END$$;
+
 -- =========================
--- API keys (SMS webhook auth)
+-- API keys (SMS webhook + MCP agent auth)
 -- =========================
 
+-- scopes: 'sms' (SMS webhook), 'mcp:read' / 'mcp:write' (MCP server for AI agents)
 CREATE TABLE IF NOT EXISTS api_keys (
 	id          BIGSERIAL    PRIMARY KEY,
 	user_id     BIGINT       NOT NULL,
 	key_hash    TEXT         NOT NULL,
 	label       TEXT         NOT NULL,
 	is_active   BOOLEAN      NOT NULL DEFAULT TRUE,
+	scopes      TEXT[]       NOT NULL DEFAULT ARRAY['sms']::TEXT[],
 	created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
 
 	CONSTRAINT api_keys_label_not_empty_check
@@ -546,6 +566,10 @@ CREATE TABLE IF NOT EXISTS api_keys (
 		REFERENCES users (id)
 		ON DELETE CASCADE
 );
+
+-- Existing databases: keys created before scopes existed keep SMS-only access.
+ALTER TABLE api_keys
+	ADD COLUMN IF NOT EXISTS scopes TEXT[] NOT NULL DEFAULT ARRAY['sms']::TEXT[];
 
 CREATE INDEX IF NOT EXISTS api_keys_user_idx
 	ON api_keys (user_id);
@@ -785,6 +809,96 @@ CREATE INDEX IF NOT EXISTS idx_prt_token_hash
 
 CREATE INDEX IF NOT EXISTS idx_prt_user_expires
 	ON password_reset_tokens (user_id, expires_at);
+
+-- =========================
+-- OAuth 2.1 authorization server for MCP connectors (e.g. claude.ai)
+-- Public clients only (PKCE S256), registered via RFC 7591 dynamic registration.
+-- All codes and tokens are stored as SHA-256 hashes.
+-- =========================
+
+CREATE TABLE IF NOT EXISTS oauth_clients (
+	client_id      TEXT         PRIMARY KEY,
+	client_name    TEXT,
+	redirect_uris  TEXT[]       NOT NULL,
+	created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+	CONSTRAINT oauth_clients_redirect_uris_not_empty_check
+		CHECK (cardinality(redirect_uris) > 0)
+);
+
+CREATE TABLE IF NOT EXISTS oauth_authorization_codes (
+	code_hash       TEXT         PRIMARY KEY,
+	client_id       TEXT         NOT NULL,
+	user_id         BIGINT       NOT NULL,
+	redirect_uri    TEXT         NOT NULL,
+	code_challenge  TEXT         NOT NULL,
+	scopes          TEXT[]       NOT NULL,
+	resource        TEXT,
+	expires_at      TIMESTAMPTZ  NOT NULL,
+	used_at         TIMESTAMPTZ,
+	created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+	CONSTRAINT oauth_authorization_codes_client_fk
+		FOREIGN KEY (client_id)
+		REFERENCES oauth_clients (client_id)
+		ON DELETE CASCADE,
+	CONSTRAINT oauth_authorization_codes_user_fk
+		FOREIGN KEY (user_id)
+		REFERENCES users (id)
+		ON DELETE CASCADE
+);
+
+-- One row per issued access/refresh token pair. Refreshing rotates the pair:
+-- the old row is revoked and a new one inserted.
+CREATE TABLE IF NOT EXISTS oauth_tokens (
+	id                  BIGSERIAL    PRIMARY KEY,
+	client_id           TEXT         NOT NULL,
+	user_id             BIGINT       NOT NULL,
+	scopes              TEXT[]       NOT NULL,
+	resource            TEXT,
+	access_token_hash   TEXT         NOT NULL UNIQUE,
+	access_expires_at   TIMESTAMPTZ  NOT NULL,
+	refresh_token_hash  TEXT         NOT NULL UNIQUE,
+	refresh_expires_at  TIMESTAMPTZ  NOT NULL,
+	revoked_at          TIMESTAMPTZ,
+	created_at          TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+	CONSTRAINT oauth_tokens_client_fk
+		FOREIGN KEY (client_id)
+		REFERENCES oauth_clients (client_id)
+		ON DELETE CASCADE,
+	CONSTRAINT oauth_tokens_user_fk
+		FOREIGN KEY (user_id)
+		REFERENCES users (id)
+		ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS oauth_tokens_user_client_active_idx
+	ON oauth_tokens (user_id, client_id)
+	WHERE revoked_at IS NULL;
+
+-- =========================
+-- MCP tool call audit log
+-- =========================
+
+CREATE TABLE IF NOT EXISTS mcp_tool_calls (
+	id           BIGSERIAL    PRIMARY KEY,
+	user_id      BIGINT       NOT NULL,
+	client_id    TEXT         NOT NULL,
+	tool_name    TEXT         NOT NULL,
+	arguments    JSONB,
+	is_error     BOOLEAN      NOT NULL DEFAULT FALSE,
+	duration_ms  INTEGER,
+	created_at   TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+	CONSTRAINT mcp_tool_calls_user_fk
+		FOREIGN KEY (user_id)
+		REFERENCES users (id)
+		ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS mcp_tool_calls_user_created_idx
+	ON mcp_tool_calls (user_id, created_at DESC);
 
 COMMIT;
 

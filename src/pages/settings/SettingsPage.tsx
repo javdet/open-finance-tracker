@@ -1,4 +1,5 @@
 import { ApiKeysSection } from './ApiKeysSection'
+import { AiAgentsSection } from './AiAgentsSection'
 import { SmsMappingsSection } from './SmsMappingsSection'
 import { SmsImportHistory } from './SmsImportHistory'
 import { BlockchainImportHistory } from './BlockchainImportHistory'
@@ -11,6 +12,8 @@ export function SettingsPage() {
 				Settings
 			</h2>
 			<ApiKeysSection />
+			<hr />
+			<AiAgentsSection />
 			<hr />
 			<SmsMappingsSection />
 			<hr />

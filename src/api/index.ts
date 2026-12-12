@@ -78,7 +78,19 @@ export {
 	fetchApiKeys,
 	revokeApiKey,
 } from './api-keys'
-export type { ApiKey, ApiKeyWithRaw } from './api-keys'
+export type { ApiKey, ApiKeyScope, ApiKeyWithRaw } from './api-keys'
+export {
+	decideAuthorization,
+	fetchAuthorizationRequest,
+	fetchMcpToolCalls,
+	fetchOAuthGrants,
+	revokeOAuthGrant,
+} from './oauth'
+export type {
+	AuthorizationRequestInfo,
+	McpToolCall,
+	OAuthGrant,
+} from './oauth'
 export {
 	createSmsMapping,
 	deleteSmsMapping,

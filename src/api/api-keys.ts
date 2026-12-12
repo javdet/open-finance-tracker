@@ -3,11 +3,15 @@
  */
 import { get, post, del, type ApiOptions } from './client'
 
+/** What a key may do: SMS webhook, read finances via MCP, edit via MCP. */
+export type ApiKeyScope = 'sms' | 'mcp:read' | 'mcp:write'
+
 export interface ApiKey {
 	id: string
 	userId: string
 	label: string
 	isActive: boolean
+	scopes: ApiKeyScope[]
 	createdAt: string
 }
 
@@ -24,9 +28,10 @@ export function fetchApiKeys(options?: ApiOptions): Promise<ApiKey[]> {
 
 export function createApiKey(
 	label: string,
+	scopes: ApiKeyScope[],
 	options?: ApiOptions,
 ): Promise<ApiKeyWithRaw> {
-	return post<ApiKeyWithRaw>('/api/api-keys', { label }, options)
+	return post<ApiKeyWithRaw>('/api/api-keys', { label, scopes }, options)
 }
 
 export function revokeApiKey(

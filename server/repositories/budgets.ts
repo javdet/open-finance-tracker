@@ -194,3 +194,28 @@ export async function findOrCreateMonthlyBudget(
 	
 	return rowToBudget(result.rows[0])
 }
+
+/**
+ * Finds the monthly budget for a month without creating one (read-only
+ * counterpart of findOrCreateMonthlyBudget, used by the MCP server).
+ */
+export async function findMonthlyBudget(
+	userId: string,
+	month: number, // 1-12
+	year: number,
+	pool?: Pool,
+): Promise<ReturnType<typeof rowToBudget> | null> {
+	const client = pool ?? getPool()
+	const startDateStr = new Date(Date.UTC(year, month - 1, 1)).toISOString().slice(0, 10)
+	const endDateStr = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)
+	const result = await client.query<BudgetRow>(
+		`SELECT id, user_id, name, period_type, start_date, end_date, base_currency_code, notes, created_at
+		 FROM budgets
+		 WHERE user_id = $1 AND start_date = $2 AND end_date = $3 AND period_type = 'month'
+		 ORDER BY created_at DESC
+		 LIMIT 1`,
+		[userId, startDateStr, endDateStr],
+	)
+	const row = result.rows[0]
+	return row ? rowToBudget(row) : null
+}

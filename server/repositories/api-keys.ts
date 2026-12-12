@@ -1,6 +1,7 @@
 /**
  * Data access for api_keys table.
  * Keys are stored as SHA-256 hashes; the raw key is returned only on creation.
+ * Each key carries scopes ('sms', 'mcp:read', 'mcp:write') limiting what it may do.
  */
 import crypto from 'crypto'
 import type { Pool } from 'pg'
@@ -12,6 +13,7 @@ export interface ApiKeyRow {
 	key_hash: string
 	label: string
 	is_active: boolean
+	scopes: string[]
 	created_at: Date
 }
 
@@ -29,17 +31,20 @@ function rowToApiKey(row: ApiKeyRow) {
 		userId: String(row.user_id),
 		label: row.label,
 		isActive: row.is_active,
+		scopes: row.scopes ?? [],
 		createdAt: row.created_at.toISOString(),
 	}
 }
 
 /**
- * Creates a new API key for the given user.
+ * Creates a new API key for the given user with the given scopes
+ * (see server/services/auth-scopes.ts).
  * Returns the mapped key object **plus** the raw key (shown once).
  */
 export async function createApiKey(
 	userId: string,
 	label: string,
+	scopes: string[],
 	pool?: Pool,
 ) {
 	const client = pool ?? getPool()
@@ -47,10 +52,10 @@ export async function createApiKey(
 	const keyHash = hashKey(rawKey)
 
 	const result = await client.query<ApiKeyRow>(
-		`INSERT INTO api_keys (user_id, key_hash, label)
-		 VALUES ($1, $2, $3)
-		 RETURNING id, user_id, key_hash, label, is_active, created_at`,
-		[userId, keyHash, label],
+		`INSERT INTO api_keys (user_id, key_hash, label, scopes)
+		 VALUES ($1, $2, $3, $4)
+		 RETURNING id, user_id, key_hash, label, is_active, scopes, created_at`,
+		[userId, keyHash, label, scopes],
 	)
 
 	return {
@@ -65,7 +70,7 @@ export async function listApiKeysByUser(
 ) {
 	const client = pool ?? getPool()
 	const result = await client.query<ApiKeyRow>(
-		`SELECT id, user_id, key_hash, label, is_active, created_at
+		`SELECT id, user_id, key_hash, label, is_active, scopes, created_at
 		 FROM api_keys
 		 WHERE user_id = $1 AND is_active = TRUE
 		 ORDER BY created_at DESC`,
@@ -85,7 +90,7 @@ export async function findByRawKey(
 	const client = pool ?? getPool()
 	const keyHash = hashKey(rawKey)
 	const result = await client.query<ApiKeyRow>(
-		`SELECT id, user_id, key_hash, label, is_active, created_at
+		`SELECT id, user_id, key_hash, label, is_active, scopes, created_at
 		 FROM api_keys
 		 WHERE key_hash = $1 AND is_active = TRUE
 		 LIMIT 1`,

@@ -3,6 +3,8 @@
  * Data access layer: accounts, operations, budgets; budget vs actual report.
  * Set DATABASE_URL (e.g. postgres://user:pass@localhost:5432/finance_tracker).
  * Auth: session-based login; INITIAL_LOGIN, INITIAL_PASSWORD, SESSION_SECRET env vars.
+ * MCP: /mcp serves AI agents (Claude Code, claude.ai connectors); /oauth/* and
+ * /.well-known/* implement the OAuth flow for connectors. APP_URL sets the issuer.
  */
 import path from 'path'
 import express from 'express'
@@ -24,8 +26,12 @@ import smsWebhookRoutes from './routes/sms-webhook.js'
 import walletWatchesRoutes from './routes/wallet-watches.js'
 import blockchainImportsRoutes from './routes/blockchain-imports.js'
 import authRoutes from './routes/auth.js'
+import mcpRoutes from './routes/mcp.js'
+import oauthRoutes from './routes/oauth.js'
+import oauthConsentRoutes from './routes/oauth-consent.js'
 import './services/sms-parsers/register.js'
 import { getPool } from './db/client.js'
+import { applySchema } from './db/migrate.js'
 import { sessionAuth } from './middleware/session-auth.js'
 import { bootstrapAuth } from './bootstrap/auth.js'
 import { startPoller } from './services/blockchain/poller.js'
@@ -86,6 +92,12 @@ app.use('/api/sms-imports', sessionAuth, smsImportsRoutes)
 app.use('/api/sms-webhook', smsWebhookRoutes)
 app.use('/api/wallet-watches', sessionAuth, walletWatchesRoutes)
 app.use('/api/blockchain-imports', sessionAuth, blockchainImportsRoutes)
+app.use('/api/oauth', sessionAuth, oauthConsentRoutes)
+
+// MCP server for AI agents (API key or OAuth bearer auth, see middleware/mcp-auth.ts)
+// and the OAuth authorization server that issues tokens for MCP connectors.
+app.use('/mcp', mcpRoutes)
+app.use(oauthRoutes)
 
 app.get('/api/health', (_req, res) => {
 	res.json({ status: 'ok' })
@@ -100,12 +112,14 @@ if (isProduction) {
 }
 
 async function start() {
+	let pool
 	try {
-		getPool()
+		pool = getPool()
 	} catch {
 		console.error('DATABASE_URL is not set or invalid. Exiting.')
 		process.exit(1)
 	}
+	await applySchema(pool)
 	await bootstrapAuth()
 	const host = isProduction ? '0.0.0.0' : 'localhost'
 	app.listen(PORT, host, () => {
