@@ -185,3 +185,23 @@ export async function updateCategory(
 	const row = result.rows[0]
 	return row ? rowToCategory(row) : null
 }
+
+/**
+ * Lists every category of a user, including inactive ones, so historical
+ * operations in archived categories can still be labelled in reports.
+ */
+export async function listAllCategoriesByUser(
+	userId: string,
+	pool?: Pool,
+): Promise<ReturnType<typeof rowToCategory>[]> {
+	const client = pool ?? getPool()
+	const result = await client.query<CategoryRow>(
+		`SELECT id, user_id, group_id, parent_category_id, name, direction,
+		        description, is_active
+		 FROM categories
+		 WHERE user_id = $1
+		 ORDER BY COALESCE(parent_category_id, group_id, id), id`,
+		[userId],
+	)
+	return result.rows.map(rowToCategory)
+}

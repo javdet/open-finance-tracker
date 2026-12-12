@@ -4,6 +4,7 @@
  */
 import { Router, type Request, type Response } from 'express'
 import * as apiKeysRepo from '../repositories/api-keys.js'
+import { SCOPE_SMS, normalizeScopes } from '../services/auth-scopes.js'
 
 const router = Router()
 
@@ -16,14 +17,24 @@ function getUserId(req: Request): string {
 router.post('/', async (req: Request, res: Response) => {
 	try {
 		const userId = getUserId(req)
-		const { label } = req.body as { label: string }
+		const { label, scopes } = req.body as { label: string; scopes?: unknown }
 
 		if (!label || !label.trim()) {
 			res.status(400).json({ error: 'Label is required' })
 			return
 		}
 
-		const key = await apiKeysRepo.createApiKey(userId, label.trim())
+		// Older clients send no scopes: keep the historical SMS-only behaviour.
+		const requested = Array.isArray(scopes)
+			? scopes.filter((s): s is string => typeof s === 'string')
+			: [SCOPE_SMS]
+		const normalized = normalizeScopes(requested)
+		if (normalized.length === 0) {
+			res.status(400).json({ error: 'At least one valid scope is required' })
+			return
+		}
+
+		const key = await apiKeysRepo.createApiKey(userId, label.trim(), normalized)
 		res.status(201).json(key)
 	} catch (err) {
 		console.error('createApiKey', err)

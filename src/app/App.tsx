@@ -10,6 +10,7 @@ import { BudgetTemplateEditorPage } from '@/pages/budget/BudgetTemplateEditorPag
 import { CategoriesPage } from '@/pages/categories/CategoriesPage'
 import { SettingsPage } from '@/pages/settings/SettingsPage'
 import { AccountPage } from '@/pages/account/AccountPage'
+import { OAuthConsentPage } from '@/pages/oauth/OAuthConsentPage'
 import { useAuth } from '@/contexts/auth-context'
 
 function AuthGuard({ children }: { children: React.ReactNode }) {
@@ -37,6 +38,14 @@ function App() {
 			<Route path="/login" element={<LoginPage />} />
 			<Route path="/forgot-password" element={<ForgotPasswordPage />} />
 			<Route path="/reset-password" element={<ResetPasswordPage />} />
+			<Route
+				path="/oauth/consent"
+				element={
+					<AuthGuard>
+						<OAuthConsentPage />
+					</AuthGuard>
+				}
+			/>
 			<Route
 				path="/"
 				element={

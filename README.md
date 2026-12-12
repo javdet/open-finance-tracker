@@ -50,7 +50,7 @@ docker compose up -d
 
 - **Postgres**: user `tracker`, database `tracker`, data in `./data`
 - **App**: http://localhost:3001 (API + built frontend)
-- Schema and migrations are applied automatically on first start via the `db-init` service.
+- Schema is applied on every start: by the `db-init` service (from `./db/schema.sql` on the host) and again by the app itself from the copy in its image, so a pull-only deploy still brings schema changes. `schema.sql` is idempotent; set `AUTO_MIGRATE=false` to turn off the app-side run.
 
 ### Authentication
 
@@ -68,6 +68,42 @@ Rebuild the app image after code changes:
 ```bash
 docker compose up -d --build app
 ```
+
+## AI agents (MCP server)
+
+The app exposes a [Model Context Protocol](https://modelcontextprotocol.io) server at `https://<your-domain>/mcp`
+(Streamable HTTP, same port as the app), so Claude can read your accounts, spending, cash flow, budgets and
+scheduled payments and talk about your finances. All amounts are pre-aggregated and converted to USD.
+
+| Tool | Purpose |
+|---|---|
+| `get_financial_overview` | Net worth, liquid money, last 3 months income/expenses, this month so far, next 30 days of scheduled payments, runway |
+| `get_accounts`, `get_categories` | Accounts with balances (native + USD); category tree with ids |
+| `get_spending_summary` | Expenses or incomes for a period grouped by category / account / month |
+| `get_cashflow` | Monthly income, expenses, net and savings rate |
+| `list_operations` | Individual transactions with filters, search and pagination |
+| `get_budget`, `get_scheduled_transactions`, `get_balance_history` | Plan vs actual, recurring payments, balance trend |
+| `create_operation`, `update_operation`, `delete_operation` | Only with the `mcp:write` scope |
+
+Prompts `monthly_review` and `affordability_check` are available as slash commands in MCP clients.
+
+**Claude Code** — create an API key in Settings → API Keys with *AI agent: read* (and *edit* if wanted), then:
+
+```bash
+claude mcp add --transport http finance https://<your-domain>/mcp \
+  --header "Authorization: Bearer ftk_..."
+```
+
+**claude.ai / Claude Desktop** — Settings → Connectors → Add custom connector → `https://<your-domain>/mcp`.
+Claude registers itself via OAuth, you log in to the tracker and choose read or read+edit access.
+Connected apps and recent tool calls are listed (and can be disconnected) in Settings → AI agents.
+`APP_URL` must be the public HTTPS URL — it is used as the OAuth issuer and MCP resource identifier.
+
+API keys carry scopes: `sms` (SMS webhook), `mcp:read`, `mcp:write`. Keys created before scopes existed keep `sms` only.
+Every tool call is logged to `mcp_tool_calls`.
+
+No manual migration is needed: the app applies the `db/schema.sql` baked into its image on every start (see below).
+[db/scripts/add-mcp-access.sql](db/scripts/add-mcp-access.sql) holds the same changes for applying by hand.
 
 ## Cloudflare Tunnel (optional)
 

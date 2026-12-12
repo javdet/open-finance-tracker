@@ -52,7 +52,7 @@ services:
       - ./db/schema.sql:/schema.sql:ro
       - ./db/scripts:/opt/scripts:ro
     command: >
-      sh -c "psql -h postgres -U tracker -d tracker -f /schema.sql"
+      sh -c "psql -v ON_ERROR_STOP=1 -h postgres -U tracker -d tracker -f /schema.sql"
     depends_on:
       postgres:
         condition: service_healthy

@@ -5,8 +5,21 @@ import {
 	createApiKey,
 	revokeApiKey,
 	type ApiKey,
+	type ApiKeyScope,
 	type ApiKeyWithRaw,
 } from '@/api'
+
+const SCOPE_OPTIONS: { scope: ApiKeyScope; label: string; hint: string }[] = [
+	{ scope: 'sms', label: 'SMS webhook', hint: 'iOS Shortcut posts bank SMS' },
+	{ scope: 'mcp:read', label: 'AI agent: read', hint: 'Claude reads balances, transactions, budgets' },
+	{ scope: 'mcp:write', label: 'AI agent: edit', hint: 'Claude may add, edit and delete transactions' },
+]
+
+const SCOPE_BADGES: Record<ApiKeyScope, string> = {
+	sms: 'SMS',
+	'mcp:read': 'AI read',
+	'mcp:write': 'AI edit',
+}
 
 function KeyIcon({ className }: { className?: string }) {
 	return (
@@ -26,7 +39,7 @@ function KeyIcon({ className }: { className?: string }) {
 	)
 }
 
-function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text }: { text: string }) {
 	const [copied, setCopied] = useState(false)
 
 	function handleCopy() {
@@ -66,6 +79,7 @@ function formatDate(iso: string): string {
 export function ApiKeysSection() {
 	const [keys, setKeys] = useState<ApiKey[]>([])
 	const [newLabel, setNewLabel] = useState('')
+	const [newScopes, setNewScopes] = useState<ApiKeyScope[]>(['sms'])
 	const [newKey, setNewKey] = useState<ApiKeyWithRaw | null>(null)
 	const [isCreating, setIsCreating] = useState(false)
 	const [isLoading, setIsLoading] = useState(true)
@@ -88,14 +102,28 @@ export function ApiKeysSection() {
 		loadKeys()
 	}, [loadKeys])
 
+	function handleToggleScope(scope: ApiKeyScope) {
+		setNewScopes((current) => {
+			if (current.includes(scope)) {
+				// Dropping read access also drops edit access (edit implies read).
+				return current.filter(
+					(s) => s !== scope && !(scope === 'mcp:read' && s === 'mcp:write'),
+				)
+			}
+			const next = [...current, scope]
+			if (scope === 'mcp:write' && !next.includes('mcp:read')) next.push('mcp:read')
+			return next
+		})
+	}
+
 	async function handleCreate(e: React.FormEvent) {
 		e.preventDefault()
-		if (!newLabel.trim()) return
+		if (!newLabel.trim() || newScopes.length === 0) return
 
 		setIsCreating(true)
 		setError(null)
 		try {
-			const created = await createApiKey(newLabel.trim())
+			const created = await createApiKey(newLabel.trim(), newScopes)
 			setNewKey(created)
 			setNewLabel('')
 			await loadKeys()
@@ -138,8 +166,9 @@ export function ApiKeysSection() {
 						API Keys
 					</h3>
 					<p className="text-sm text-muted mt-0.5">
-						Generate API keys for the iOS Shortcut or other
-						integrations to authenticate with the SMS webhook.
+						Generate API keys for the iOS Shortcut (SMS webhook) or for
+						AI agents such as Claude Code. Each key only gets the
+						access you tick.
 					</p>
 				</div>
 			</div>
@@ -176,23 +205,46 @@ export function ApiKeysSection() {
 
 			<form
 				onSubmit={handleCreate}
-				className="flex gap-2 mb-4"
+				className="mb-4 space-y-3"
 			>
-				<input
-					type="text"
-					value={newLabel}
-					onChange={(e) => setNewLabel(e.target.value)}
-					placeholder="Key label (e.g. iPhone Shortcut)"
-					className="flex-1 rounded-lg border border-strong bg-surface-card px-3 py-2 text-sm text-primary placeholder:text-faint focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
-					maxLength={100}
-				/>
-				<button
-					type="submit"
-					disabled={isCreating || !newLabel.trim()}
-					className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-				>
-					{isCreating ? 'Creating...' : 'Generate Key'}
-				</button>
+				<fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+					<legend className="sr-only">Key access</legend>
+					{SCOPE_OPTIONS.map((option) => (
+						<label
+							key={option.scope}
+							className="flex items-start gap-2 text-sm text-primary cursor-pointer"
+							title={option.hint}
+						>
+							<input
+								type="checkbox"
+								checked={newScopes.includes(option.scope)}
+								onChange={() => handleToggleScope(option.scope)}
+								className="mt-0.5"
+							/>
+							<span>
+								{option.label}
+								<span className="block text-xs text-muted">{option.hint}</span>
+							</span>
+						</label>
+					))}
+				</fieldset>
+				<div className="flex gap-2">
+					<input
+						type="text"
+						value={newLabel}
+						onChange={(e) => setNewLabel(e.target.value)}
+						placeholder="Key label (e.g. iPhone Shortcut)"
+						className="flex-1 rounded-lg border border-strong bg-surface-card px-3 py-2 text-sm text-primary placeholder:text-faint focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+						maxLength={100}
+					/>
+					<button
+						type="submit"
+						disabled={isCreating || !newLabel.trim() || newScopes.length === 0}
+						className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+					>
+						{isCreating ? 'Creating...' : 'Generate Key'}
+					</button>
+				</div>
 			</form>
 
 			{isLoading ? (
@@ -214,6 +266,9 @@ export function ApiKeysSection() {
 									Label
 								</th>
 								<th className="px-4 py-2 text-left font-medium text-secondary">
+									Access
+								</th>
+								<th className="px-4 py-2 text-left font-medium text-secondary">
 									Created
 								</th>
 								<th className="px-4 py-2 text-right font-medium text-secondary">
@@ -229,6 +284,18 @@ export function ApiKeysSection() {
 								>
 									<td className="px-4 py-3 text-primary font-medium">
 										{key.label}
+									</td>
+									<td className="px-4 py-3">
+										<div className="flex flex-wrap gap-1">
+											{key.scopes.map((scope) => (
+												<span
+													key={scope}
+													className="rounded border border-subtle bg-surface-alt px-1.5 py-0.5 text-xs text-secondary"
+												>
+													{SCOPE_BADGES[scope] ?? scope}
+												</span>
+											))}
+										</div>
 									</td>
 									<td className="px-4 py-3 text-muted">
 										{formatDate(key.createdAt)}
