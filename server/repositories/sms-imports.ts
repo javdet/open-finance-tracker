@@ -103,6 +103,80 @@ export async function create(
 	return rowToSmsImport(result.rows[0])
 }
 
+/**
+ * Pair a card payment's merchant notice with the debit message that created
+ * its operation, and write the merchant into that operation's notes. Call it
+ * after storing either half: whichever message arrives second completes the pair.
+ *
+ * Halves match on parser and exact amount. A debit may follow its notice by
+ * days (delayed foreign charges); a notice is only expected shortly after its
+ * debit. The closest unpaired message wins. Notes the user has already
+ * edited are kept and the merchant is appended.
+ *
+ * Runs as one statement, so the notice is never marked processed without the
+ * notes being written.
+ *
+ * @param importId the sms_imports row that was just stored
+ * @returns true when a pair was completed
+ */
+export async function linkCardNotice(
+	userId: string,
+	importId: string,
+	pool?: Pool,
+): Promise<boolean> {
+	const client = pool ?? getPool()
+	const result = await client.query(
+		`WITH pair AS (
+			SELECT n.id AS notice_id,
+			       d.operation_id,
+			       'SMS: ' || (n.parsed_data->>'merchant') AS notice_note,
+			       'SMS: ' || (d.parsed_data->>'merchant') AS debit_note
+			FROM sms_imports n
+			JOIN sms_imports d
+			  ON d.user_id = n.user_id
+			 AND d.parser_used = n.parser_used
+			 AND d.parsed_data->'amount' = n.parsed_data->'amount'
+			 AND d.created_at BETWEEN n.created_at - INTERVAL '1 hour'
+			                      AND n.created_at + INTERVAL '7 days'
+			WHERE n.user_id = $1
+			  AND (n.id = $2 OR d.id = $2)
+			  AND n.status = 'pending'
+			  AND n.parsed_data->>'cardEvent' = 'notice'
+			  AND d.status = 'processed'
+			  AND d.parsed_data->>'cardEvent' = 'debit'
+			  AND d.operation_id IS NOT NULL
+			  AND NOT EXISTS (
+				SELECT 1 FROM sms_imports other
+				WHERE other.user_id = d.user_id
+				  AND other.operation_id = d.operation_id
+				  AND other.id <> d.id
+			  )
+			ORDER BY ABS(EXTRACT(EPOCH FROM d.created_at - n.created_at))
+			LIMIT 1
+		),
+		claimed AS (
+			UPDATE sms_imports s
+			SET status = 'processed', operation_id = pair.operation_id
+			FROM pair
+			WHERE s.id = pair.notice_id AND s.status = 'pending'
+			RETURNING pair.operation_id, pair.notice_note, pair.debit_note
+		),
+		annotated AS (
+			UPDATE operations o
+			SET notes = CASE
+				WHEN COALESCE(o.notes, '') IN ('', claimed.debit_note)
+					THEN claimed.notice_note
+				ELSE o.notes || ' (' || claimed.notice_note || ')'
+			END
+			FROM claimed
+			WHERE o.id = claimed.operation_id AND o.user_id = $1
+		)
+		SELECT operation_id FROM claimed`,
+		[userId, importId],
+	)
+	return result.rows.length > 0
+}
+
 export async function listByUser(
 	userId: string,
 	options?: { limit?: number; offset?: number },

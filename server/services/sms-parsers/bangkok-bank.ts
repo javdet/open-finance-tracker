@@ -21,6 +21,12 @@
  *    the available balance is Bt 9,500.00@14:32."
  *   "Transfer/payment from your account X0481 of Bt 30.00 via AUTO system; …"
  *   "Withdrawal/transfer/payment from your account X0481 of Bt 220.00 via MOBILE; …"
+ *
+ * Be1st debit card payments arrive as two separate messages, in either order
+ * and sometimes many hours apart (see `ParsedSms.cardEvent`):
+ *   "24/12 09:54 You used Be1st No. x’9425 at WWW.GRAB.COM Amt 263.00 bt"
+ *   "Withdrawal/transfer/payment from your account X0481 of Bt 263.00 via DBCARD; …"
+ *
  * Note the trailing "@HH:MM" time is appended directly to the balance with
  * no separating space — the parser tolerates and discards it.
  *
@@ -116,6 +122,24 @@ const TRANSFER_RE = new RegExp(
 	'i',
 )
 
+/**
+ * Be1st debit card usage notice.
+ * Captures: [1] card last 4, [2] merchant, [3] amount
+ *
+ * The mask before the digits varies ("x’9425", "x'9425"), so any
+ * non-digit characters are accepted there.
+ */
+const BE1ST_NOTICE_RE = new RegExp(
+	'\\bYou\\s+used\\s+Be1st\\s+No\\.?\\s*[^\\d\\s]*(\\d{4})\\s+'
+	+ 'at\\s+(.+?)\\s+'
+	+ `Amt\\s*${AMOUNT}\\s*(?:bt|baht|thb)`
+	+ '\\s*\\.?\\s*$',
+	'i',
+)
+
+/** The "via" method Bangkok Bank uses for debit card charges. */
+const DEBIT_CARD_METHOD_RE = /^DBCARD$/i
+
 function parseAmount(raw: string): number {
 	return parseFloat(raw.replace(/,/g, ''))
 }
@@ -195,14 +219,33 @@ function tryParseTransfer(body: string): ParsedSms | null {
 	if (!m) return null
 
 	const debit = m[1].trim().toLowerCase() === 'from'
+	const method = m[5]?.trim() || undefined
+	const isCardDebit = debit && method !== undefined
+		&& DEBIT_CARD_METHOD_RE.test(method)
 
 	return {
 		operationType: debit ? 'payment' : 'income',
 		accountLast4: m[2],
 		currencyCode: normalizeCurrency(m[3]),
 		amount: parseAmount(m[4]),
-		merchant: m[5]?.trim() || undefined,
+		merchant: method,
 		balance: m[7] ? parseAmount(m[7]) : undefined,
+		...(isCardDebit ? { cardEvent: 'debit' as const } : {}),
+	}
+}
+
+/** Parse the "You used Be1st ..." message that names the merchant. */
+function tryParseBe1stNotice(body: string): ParsedSms | null {
+	const m = body.match(BE1ST_NOTICE_RE)
+	if (!m) return null
+
+	return {
+		operationType: 'payment',
+		cardLast4: m[1],
+		currencyCode: 'THB',
+		amount: parseAmount(m[3]),
+		merchant: m[2].trim(),
+		cardEvent: 'notice',
 	}
 }
 
@@ -223,6 +266,9 @@ export const bangkokBankParser: SmsParser = {
 		if (/^(?:BBL|BANGKOKBANK|Bangkok\s*Bank)\s*:/i.test(message)) {
 			return true
 		}
+		if (/\bYou\s+used\s+Be1st\b/i.test(message)) {
+			return true
+		}
 		// "Transfer to/from your account ... Bt ..." mobile-banking format,
 		// which carries no bank prefix in the body.
 		return new RegExp(
@@ -236,5 +282,6 @@ export const bangkokBankParser: SmsParser = {
 		return tryParseCardUsed(body)
 			?? tryParseAccount(body)
 			?? tryParseTransfer(body)
+			?? tryParseBe1stNotice(body)
 	},
 }

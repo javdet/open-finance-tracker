@@ -481,6 +481,16 @@ export function ShortcutSetupGuide() {
 						Messages app for the exact sender name that Bangkok
 						Bank uses.
 					</Tip>
+					<Tip>
+						Bangkok Bank sends two messages per Be1st debit card
+						payment. Forward both:{' '}
+						<InlineKbd>via DBCARD</InlineKbd> creates the
+						transaction, <InlineKbd>You used Be1st</InlineKbd> adds
+						the merchant to its comment. If you filter by
+						&ldquo;Message Contains&rdquo;, create a second
+						automation for{' '}
+						<InlineKbd>You used Be1st</InlineKbd>.
+					</Tip>
 					<div className="pt-1">
 						<button
 							type="button"

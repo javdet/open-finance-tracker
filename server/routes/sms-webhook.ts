@@ -12,6 +12,9 @@
  *   201 -- operation created  { smsImport, operation }
  *   200 -- duplicate detected { smsImport, duplicate: true }
  *   200 -- no parser matched  { smsImport, skipped: true }
+ *   200 -- card merchant notice { smsImport, cardNotice: true }; its merchant
+ *          goes to the notes of the operation created by the debit message,
+ *          and the import stays `pending` until that message arrives
  *   422 -- parse or mapping failure { smsImport, error: string }
  *   400 -- bad request
  *   401 -- invalid API key (handled by middleware)
@@ -34,6 +37,22 @@ function getUserId(req: Request): string {
 
 function hashMessage(text: string): string {
 	return crypto.createHash('sha256').update(text).digest('hex')
+}
+
+/**
+ * Try to complete a two-message card payment. A failure here must not fail
+ * the request: the message itself is already stored.
+ */
+async function tryLinkCardNotice(
+	userId: string,
+	importId: string,
+): Promise<boolean> {
+	try {
+		return await smsImportsRepo.linkCardNotice(userId, importId)
+	} catch (err) {
+		console.error('sms-webhook linkCardNotice', err)
+		return false
+	}
 }
 
 router.post('/', apiKeyAuth, async (req: Request, res: Response) => {
@@ -91,6 +110,28 @@ router.post('/', apiKeyAuth, async (req: Request, res: Response) => {
 			res.status(422).json({
 				smsImport,
 				error: 'Parser could not extract data from message',
+			})
+			return
+		}
+
+		if (parsed.cardEvent === 'notice') {
+			const smsImport = await smsImportsRepo.create({
+				user_id: userId,
+				raw_message: message,
+				sender: senderStr || null,
+				received_at: receivedAt ?? null,
+				parser_used: parser.name,
+				parsed_data: parsed as unknown as Record<string, unknown>,
+				status: 'pending',
+				message_hash: messageHash,
+			})
+			const isLinked = await tryLinkCardNotice(userId, smsImport.id)
+			const current = isLinked
+				? await smsImportsRepo.findByHash(userId, messageHash)
+				: null
+			res.status(200).json({
+				smsImport: current ?? smsImport,
+				cardNotice: true,
 			})
 			return
 		}
@@ -157,7 +198,13 @@ router.post('/', apiKeyAuth, async (req: Request, res: Response) => {
 			message_hash: messageHash,
 		})
 
-		res.status(201).json({ smsImport, operation })
+		const isLinked = parsed.cardEvent === 'debit'
+			&& await tryLinkCardNotice(userId, smsImport.id)
+		const current = isLinked
+			? await operationsRepo.getOperationById(operation.id, userId)
+			: null
+
+		res.status(201).json({ smsImport, operation: current ?? operation })
 	} catch (err) {
 		console.error('sms-webhook', err)
 

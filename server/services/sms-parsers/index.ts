@@ -118,6 +118,8 @@
  * - **201** — operation created successfully
  * - **200 `{ skipped: true }`** — no parser matched (non-financial SMS)
  * - **200 `{ duplicate: true }`** — message already processed
+ * - **200 `{ cardNotice: true }`** — merchant details of a card payment, added
+ *   to its operation or kept `pending` until the debit message arrives
  * - **422** — parser matched but could not extract data, or account
  *   resolution failed
  *
@@ -144,6 +146,13 @@ export interface ParsedSms {
 	balance?: number
 	/** ISO-8601 date/datetime of the transaction, if extractable. */
 	transactionDate?: string
+	/**
+	 * Set when the bank reports one card payment as two messages:
+	 * - `debit`  — the account was charged; creates the operation
+	 * - `notice` — names the merchant; never creates an operation, only adds
+	 *   the merchant to the notes of the operation made by its `debit`
+	 */
+	cardEvent?: 'notice' | 'debit'
 }
 
 /**

@@ -291,6 +291,37 @@ describe('bangkokBankParser.parse – "Transfer to/from your account" format', (
 	})
 })
 
+describe('bangkokBankParser – Be1st debit card message pair', () => {
+	it.each([
+		['26/12 11:19 You used Be1st No. x’9425 at HTTPS://WWW.MAKRO.PR Amt 1,507.00 bt', 'HTTPS://WWW.MAKRO.PR', 1507],
+		['23/12 22:07 You used Be1st No. x’9425 at RUNPOD.IO Amt 3,532.03 bt', 'RUNPOD.IO', 3532.03],
+		['24/12 09:54 You used Be1st No. x\'9425 at 7-ELEVEN SUKHUMVIT 11 Amt 263.00 bt', '7-ELEVEN SUKHUMVIT 11', 263],
+	])('parses the merchant notice: %s', (msg, merchant, amount) => {
+		expect(bangkokBankParser.canParse('UNKNOWN', msg)).toBe(true)
+		expect(bangkokBankParser.parse(msg)).toEqual({
+			operationType: 'payment',
+			cardLast4: '9425',
+			currencyCode: 'THB',
+			amount,
+			merchant,
+			cardEvent: 'notice',
+		})
+	})
+
+	it('marks a "via DBCARD" payment as the debit half', () => {
+		const msg = 'Withdrawal/transfer/payment from your account X0481 of Bt 1,507.00 via DBCARD; the available balance is Bt 284,913.66.'
+		expect(bangkokBankParser.parse(msg)).toEqual({
+			operationType: 'payment',
+			accountLast4: '0481',
+			currencyCode: 'THB',
+			amount: 1507,
+			merchant: 'DBCARD',
+			balance: 284913.66,
+			cardEvent: 'debit',
+		})
+	})
+})
+
 describe('bangkokBankParser.parse – date parsing', () => {
 	it('handles DD.MM.YYYY format', () => {
 		const msg = 'BBL: Acct *1111 debit THB 500.00 on 05.03.2026 Bal THB 9,500.00'
